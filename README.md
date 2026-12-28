@@ -168,3 +168,9 @@ Open **Data & Settings** (gear icon in the header) to download a `.json` backup 
 ## Fonts
 
 All three packs use the **Hind** family by the Indian Type Foundry (Hind Kochi for Malayalam, Hind for Devanagari and Latin), trimmed to one script per file (about 8–36 KB per weight) and licensed under the SIL Open Font License 1.1 — see `fonts/OFL.txt`. Each pack also uses the fonts of its bridge scripts, so Malayalam, Devanagari and English letters look the same on every device, online or offline.
+
+## License
+
+Lipishala's source code and learning content are licensed under the **GNU Affero General Public License v3.0 (AGPL-3.0)** — see `LICENSE`.
+
+The bundled fonts in `fonts/` (Hind and Hind Kochi, Copyright © 2014–2015 Indian Type Foundry) and the font-derived SVG outline paths (`"d"` entries) in `languages/hindi/glyphs.js` and `languages/malayalam/glyphs.js` remain separately licensed under the **SIL Open Font License 1.1** — see `fonts/OFL.txt`. They are not relicensed under AGPL-3.0.

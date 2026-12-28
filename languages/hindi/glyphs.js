@@ -5,6 +5,8 @@
  *   d:          outline of a sign, drawn without the dotted circle
  *   slotX:      centre of the gap where the base letter goes in signs written around it
  * Letters missing here are drawn centred with the language font instead.
+ * Any font-derived "d" outline paths remain under the source font's license
+ * (see fonts/OFL.txt for the bundled SIL OFL 1.1 fonts), not AGPL-3.0.
  */
 ScriptStudio.define('glyphs', {
   "अ": {"em": 0.6, "ox": 0.2891, "oy": 0.6926},
