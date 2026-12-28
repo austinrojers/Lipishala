@@ -1,0 +1,10 @@
+/* Malayalam pack — fonts (the fonts themselves are declared once in fonts/fonts.css)
+ * --font-target: letters, words and the tracing guide
+ * --font-bridge: the bridge script (Devanagari)
+ * --script-font: placed first in the interface font, so Malayalam inside English text matches
+ */
+:root {
+  --script-font: "Studio Malayalam";
+  --font-target: "Studio Malayalam", "Studio Devanagari", "Noto Sans Malayalam", "Malayalam Sangam MN", "Nirmala UI", "Manjari", "Meera", system-ui, sans-serif;
+  --font-bridge: "Studio Devanagari", "Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI", system-ui, sans-serif;
+}

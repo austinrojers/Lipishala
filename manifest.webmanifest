@@ -1,0 +1,17 @@
+{
+  "name": "Lipishala — The School of Scripts",
+  "short_name": "Lipishala",
+  "description": "Learn to read and write new scripts, offline: Malayalam, Hindi, English and more. Spaced-repetition review, tracing with heat-map feedback and everyday words.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1114",
+  "theme_color": "#0e6f64",
+  "lang": "en",
+  "categories": [
+    "education",
+    "utilities"
+  ],
+  "icons": []
+}

@@ -1,0 +1,119 @@
+/* Lipishala — offline support (service worker, shared by every language)
+ *
+ * On install, only the core shell files are downloaded into the cache. Language packs are cached
+ * lazily on first use and proactively when the page sends a 'cache-languages' message with the
+ * learner's chosen language ids, so unused packs aren't downloaded up front.
+ * Requests are served cache-first (no background re-fetch on cache hits), keyed without query
+ * strings so ?lang=… or cache-busting params never create duplicate entries.
+ *
+ * Version lives in languages/index.js (SCRIPT_STUDIO_VERSION). After editing a language pack or
+ * core file, bump SCRIPT_STUDIO_VERSION so browsers re-install this worker and clear old caches.
+ */
+importScripts('./languages/index.js');
+
+const CACHE_VERSION = self.SCRIPT_STUDIO_VERSION;
+const CACHE_NAME = `script-studio-v${CACHE_VERSION}`;
+const CORE_ASSETS = [
+  './index.html', // every page navigation (including './') is served from this entry
+  './core/styles.css',
+  './core/loader.js',
+  './core/app.js',
+  './languages/index.js',
+  './fonts/fonts.css',
+  './manifest.webmanifest',
+  // Add './icons/…' files here once the icons/ folder exists (see README → Icons)
+];
+const LANGS = self.SCRIPT_STUDIO_LANGUAGES || [];
+const LANG_BY_ID = new Map(LANGS.map((lang) => [lang.id, lang]));
+// Cache names used by older builds, declared by each pack (e.g. the earlier Malayalam-only app)
+const LEGACY_CACHE_PREFIXES = LANGS.flatMap((lang) => lang.legacyCaches || []);
+// Resolved to full URLs and de-duplicated (addAll() rejects duplicates)
+const toUrls = (paths) => [...new Set(paths.map((p) => {
+  const u = new URL(p, self.location);
+  u.search = '';
+  return u.href;
+}))];
+const PRECACHE_ASSETS = toUrls(CORE_ASSETS);
+
+function languageAssets(ids) {
+  const files = ids.flatMap((id) => {
+    const lang = LANG_BY_ID.get(id);
+    if (!lang) return [];
+    return [...(lang.scripts || []), ...(lang.styles || []), ...(lang.assets || []), ...(lang.manifest ? [lang.manifest] : [])]
+      .map((file) => `./languages/${lang.id}/${file}`);
+  });
+  return toUrls(files);
+}
+
+async function cacheMissing(urls) {
+  if (!urls.length) return { total: 0, failed: 0 };
+  const cache = await caches.open(CACHE_NAME);
+  const results = await Promise.allSettled(urls.map(async (url) => {
+    if (await cache.match(url)) return;
+    const res = await fetch(url);
+    if (!res || res.status !== 200 || res.type !== 'basic') {
+      throw new Error(`Could not cache ${url}`);
+    }
+    await cache.put(url, res);
+  }));
+  const failed = results.filter((r) => r.status === 'rejected').length;
+  return { total: urls.length, failed };
+}
+
+// Download the core shell up front; activate the new version without waiting for old tabs to close
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then(() => self.skipWaiting())
+  );
+});
+
+// Delete this app's older caches, including those of older builds listed by the language packs
+self.addEventListener('activate', (event) => {
+  const ours = (k) => k.startsWith('script-studio-') || LEGACY_CACHE_PREFIXES.some((p) => k.startsWith(p));
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => ours(k) && k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
+});
+
+// Proactively cache the learner's chosen language pack(s) so all their fonts/assets work offline
+self.addEventListener('message', (event) => {
+  const data = event.data;
+  if (!data || data.type !== 'cache-languages' || !Array.isArray(data.ids)) return;
+  const port = event.ports && event.ports[0];
+  event.waitUntil(
+    cacheMissing(languageAssets(data.ids))
+      .then((summary) => {
+        if (port) port.postMessage({ type: 'cache-languages-done', ...summary });
+      })
+      .catch(() => {
+        if (port) port.postMessage({ type: 'cache-languages-done', total: 0, failed: 1 });
+      })
+  );
+});
+
+// Cache-first for same-origin GET requests; assets are versioned via CACHE_VERSION
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return; // only handle the app's own files
+  const isPage = req.mode === 'navigate';
+  const cacheKey = isPage ? './index.html' : url.origin + url.pathname; // strip query strings
+
+  event.respondWith(
+    caches.open(CACHE_NAME).then(async (cache) => {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+      const res = await fetch(req);
+      const cacheable = res && res.status === 200 && res.type === 'basic' && !(isPage && res.redirected);
+      if (cacheable) {
+        try { await cache.put(cacheKey, res.clone()); } catch (_) {}
+      }
+      return res;
+    })
+  );
+});

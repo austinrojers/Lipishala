@@ -1,0 +1,17 @@
+{
+  "name": "Aksharam — Malayalam Script Studio",
+  "short_name": "Aksharam",
+  "description": "Offline zero-dependency PWA for daily Malayalam script practice with Leitner SRS, stroke heat-map tracing, Devanagari bridging, phonetic matrix, and 256 everyday words.",
+  "start_url": "../../?lang=malayalam",
+  "scope": "../../",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1114",
+  "theme_color": "#0e6f64",
+  "lang": "en",
+  "categories": [
+    "education",
+    "utilities"
+  ],
+  "icons": []
+}

@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="theme-color" content="#0e6f64" id="meta-theme">
+  <meta name="description" content="Lipishala — The School of Scripts. Learn to read and write new scripts, offline: spaced-repetition review, tracing with heat-map feedback, a phonetic matrix and everyday words.">
+  <title>Lipishala — The School of Scripts</title>
+  <!-- Neutral app manifest; core/loader.js swaps in the chosen language's own manifest, if it has one.
+       Icons: add <link rel="icon"> / <link rel="apple-touch-icon"> here once icons/ exists (see README). -->
+  <link rel="manifest" href="manifest.webmanifest" id="app-manifest">
+  <link rel="stylesheet" href="core/styles.css">
+</head>
+<!--
+  Lipishala — page structure (shared by every language)
+  Header (with the daily-session bar) → one <section class="view"> per tab
+  (Home, Review, Trace, Matrix, Words, Quiz) → bottom navigation for phones → Settings dialog → toast.
+  Nothing here is language-specific: wording marked data-text="key" and the parts that depend on the
+  language (brand, filters, counts) are filled in by core/app.js from the chosen language pack.
+  Load order: languages/index.js → core/loader.js → (language-selection page, or) languages/<id>/… → core/app.js
+-->
+<body>
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand">
+        <button type="button" class="icon-btn back-btn" id="back-btn" title="Go back" aria-label="Go back" hidden>
+          <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+            <path d="M19 12H5"/>
+            <path d="M12 19l-7-7 7-7"/>
+          </svg>
+        </button>
+        <div class="brand-mark" id="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M4 8.5c3.6-1.6 7.6-1.4 12 1v15c-4.4-2.4-8.4-2.6-12-1z"/>
+            <path d="M28 8.5c-3.6-1.6-7.6-1.4-12 1v15c4.4-2.4 8.4-2.6 12-1z"/>
+            <path d="M21.5 4.5l3 3-4.2 4.2-2.4.6.6-2.4z" fill="currentColor" stroke-width="1.2"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title"><span id="brand-name"></span><span class="brand-long" id="brand-long"></span></div>
+          <div class="brand-sub"><span class="ver-pill" data-version></span><span id="sw-badge">Checking…</span></div>
+        </div>
+      </div>
+      <nav class="top-nav" aria-label="Main navigation">
+        <button class="nav-btn active" data-tab="home" aria-current="page">Home</button>
+        <button class="nav-btn" data-tab="review">Review <span class="due-badge" id="nav-due-top">0</span></button>
+        <button class="nav-btn" data-tab="trace">Trace</button>
+        <button class="nav-btn" data-tab="matrix">Matrix</button>
+        <button class="nav-btn" data-tab="words">Words</button>
+        <button class="nav-btn" data-tab="quiz">Quiz</button>
+      </nav>
+      <div class="header-actions">
+        <!-- Language switcher: lists the languages chosen on the language-selection page (built by core/app.js) -->
+        <div class="lang-switch" id="lang-switch">
+          <button type="button" class="lang-btn" id="lang-btn" aria-haspopup="true" aria-expanded="false" aria-controls="lang-menu">
+            <span class="lang-badge target" id="lang-btn-badge"></span>
+            <span class="lang-btn-text"><span class="lang-btn-name" id="lang-btn-name"></span><span class="lang-btn-native" id="lang-btn-native"></span></span>
+            <svg class="lang-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+          </button>
+          <div class="lang-menu" id="lang-menu" role="menu" aria-labelledby="lang-btn" hidden></div>
+        </div>
+        <button class="icon-btn" id="theme-quick-btn" title="Toggle Light/Dark Theme" aria-label="Toggle Theme">
+          <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+            <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+          </svg>
+        </button>
+        <button class="icon-btn" id="settings-btn" title="Data & Settings" aria-label="Data and Settings">
+          <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round">
+            <circle cx="12" cy="12" r="3"/>
+            <path
+                d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+    <div class="session-bar" id="session-bar" hidden>
+      <div class="sb-inner">
+        <div class="sb-steps" id="sb-steps" aria-hidden="true"></div>
+        <div class="sb-text" id="sb-text" aria-live="polite"></div>
+        <div class="sb-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="sb-primary" hidden>Continue</button>
+          <button type="button" class="btn btn-sm" id="sb-skip">Skip step</button>
+          <button type="button" class="btn btn-sm" id="sb-end">End session</button>
+        </div>
+      </div>
+    </div>
+  </header>
+  <main>
+    <section id="view-home" class="view active" aria-labelledby="home-title">
+      <div class="section-head">
+        <div>
+          <h1 id="home-title">Today</h1>
+          <p id="home-sub" data-text="homeSubDefault"></p>
+        </div>
+        <div class="pill-row"><span class="tag tag-accent" id="home-streak">Streak: 0d</span></div>
+      </div>
+      <div class="home-grid">
+        <div class="home-col">
+          <div class="card session-card" id="session-card"></div>
+          <div class="card" id="progress-card"></div>
+          <div class="card" id="mixups-card"></div>
+        </div>
+        <div class="card path-card">
+          <div class="path-head">
+            <h2>Learning path</h2>
+            <span class="path-legend">
+              <span><i style="background:var(--accent)"></i>Mastered</span>
+              <span><i style="border:1.5px solid var(--accent)"></i>Learned</span>
+              <span><i style="border:1px dashed var(--border-strong)"></i>Not yet</span>
+            </span>
+          </div>
+          <div id="path-list"></div>
+        </div>
+      </div>
+    </section>
+    <section id="view-review" class="view" aria-labelledby="review-title">
+      <div class="section-head">
+        <div>
+          <h1 id="review-title">Daily Review</h1>
+          <p>Flashcards that come back just before you would forget them</p>
+        </div>
+        <div class="pill-row">
+          <span class="tag tag-accent" id="streak-tag">Streak: 0d</span>
+          <span class="tag" id="reviewed-today-tag">Reviewed today: 0</span>
+        </div>
+      </div>
+      <details class="how-box" id="how-review">
+        <summary>How Review works</summary>
+        <ol>
+          <li><strong>Look</strong> at the letter and try to say its sound aloud.</li>
+          <li><strong>Show the answer</strong> to check yourself.</li>
+          <li><strong>Rate how well you remembered.</strong> Letters you find hard come back soon; letters you know
+            well come back after longer gaps, so you spend time where it is needed.</li>
+        </ol>
+        <p>The five boxes below track how well you know each letter. Every “Knew it” moves a letter up a box;
+          “Didn’t know” sends it back to box 1.</p>
+      </details>
+      <div class="strip-head"><strong>Your letters by memory strength</strong><span id="strip-note"></span></div>
+      <div class="box-strip" id="leitner-strip"></div>
+      <div class="srs-wrap">
+        <div class="card srs-card" id="srs-card">
+          <div class="srs-top">
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+              <span class="tag tag-accent" id="srs-cat">Vowel</span>
+              <span class="tag" id="srs-box">Box 1</span>
+            </div>
+            <button type="button" class="btn btn-sm" id="srs-jump-trace" title="Open this letter in the Trace tab">✎
+              Practise writing</button>
+          </div>
+          <div class="srs-center">
+            <div class="srs-question" id="srs-question">What sound does this make?</div>
+            <div class="srs-glyph target" id="srs-glyph"></div>
+            <div class="srs-hint" id="srs-hint"></div>
+          </div>
+          <div id="srs-reveal-wrap">
+            <button type="button" class="btn btn-primary srs-reveal" id="srs-reveal-btn">Show answer
+              <kbd class="kb">Space</kbd></button>
+          </div>
+          <div class="srs-answer" id="srs-answer" aria-live="polite">
+            <div class="srs-grid">
+              <div class="mini-stat">
+                <div class="k">Sound</div>
+                <div class="v" id="srs-tr"></div>
+              </div>
+              <div class="mini-stat bridge-only">
+                <div class="k" data-text="bridgeLabel"></div>
+                <div class="v bridge" id="srs-bridge"></div>
+              </div>
+              <div class="mini-stat">
+                <div class="k">Pronunciation (IPA)</div>
+                <div class="v mono" id="srs-ipa" style="font-size:15px"></div>
+              </div>
+            </div>
+            <div class="srs-example" id="srs-example" hidden></div>
+            <p class="srs-tip" id="srs-tip"></p>
+            <div class="srs-look" id="srs-look"></div>
+            <div class="grade-head">
+              <strong id="grade-q">How well did you remember it?</strong>
+              <span id="grade-help">This decides when you see it again.</span>
+            </div>
+            <div class="grade-row" role="group" aria-labelledby="grade-q">
+              <button type="button" class="grade-btn grade-again" data-grade="1">
+                <kbd class="kb">1</kbd>
+                <b>Didn’t know</b>
+                <small>I got it wrong or blanked</small>
+                <span id="iv-1">again in 10 min</span>
+              </button>
+              <button type="button" class="grade-btn grade-hard" data-grade="2">
+                <kbd class="kb">2</kbd>
+                <b>Hard</b>
+                <small>Got it, but slowly</small>
+                <span id="iv-2">in 12 hours</span>
+              </button>
+              <button type="button" class="grade-btn grade-good" data-grade="3">
+                <kbd class="kb">3</kbd>
+                <b>Knew it</b>
+                <small>Correct after a moment</small>
+                <span id="iv-3">in 1 day</span>
+              </button>
+              <button type="button" class="grade-btn grade-easy" data-grade="4">
+                <kbd class="kb">4</kbd>
+                <b>Easy</b>
+                <small>Knew it instantly</small>
+                <span id="iv-4">in 4 days</span>
+              </button>
+            </div>
+          </div>
+        </div>
+        <div class="card" id="srs-empty" style="display:none;text-align:center;padding:34px 20px">
+          <div class="target" style="font-size:48px;color:var(--accent)" data-text="doneWord"></div>
+          <h2 style="margin:8px 0 6px;font-size:20px">All done for now</h2>
+          <p style="color:var(--muted);font-size:13.5px;margin:0 0 18px">Every letter is scheduled for later. Come
+            back when more are due, or keep practising now.</p>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <button type="button" class="btn btn-primary" id="srs-study-more">Learn 8 more letters</button>
+            <button type="button" class="btn" data-go="trace">Practise writing</button>
+            <button type="button" class="btn" data-go="quiz">Take a quiz</button>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="view-trace" class="view" aria-labelledby="trace-title">
+      <div class="section-head">
+        <div>
+          <h1 id="trace-title">Tracing Studio</h1>
+          <p>Trace over the faint guide letter, then tap Analyze for a heat-map score</p>
+        </div>
+        <div style="display:flex;gap:6px">
+          <button class="btn btn-sm" id="trace-prev">← Prev</button>
+          <button class="btn btn-sm" id="trace-next">Next →</button>
+        </div>
+      </div>
+      <div class="trace-layout">
+        <div class="card canvas-card">
+          <div class="seg" role="group" aria-label="Practice mode" id="trace-mode">
+            <button type="button" class="seg-btn active" data-tm="trace" aria-pressed="true">Trace over
+              guide</button>
+            <button type="button" class="seg-btn" data-tm="memory" aria-pressed="false">Write from memory</button>
+          </div>
+          <div class="mem-prompt" id="mem-prompt" aria-live="polite"></div>
+          <div class="canvas-head">
+            <div style="display:flex;gap:6px;align-items:center">
+              <span class="tag tag-accent" id="tr-cat-tag">Swaram</span>
+              <span class="tag" id="tr-best-tag">Best: —</span>
+            </div>
+            <label class="toggle-chip" style="padding:4px 9px;font-size:11.5px"><input type="checkbox" id="trace-grid-toggle" checked>
+              Grid
+            </label>
+          </div>
+          <div class="canvas-stage" id="canvas-stage">
+            <canvas id="trace-template" aria-hidden="true"></canvas>
+            <canvas id="trace-heat" aria-hidden="true"></canvas>
+            <canvas id="trace-draw" role="img" data-text-aria="traceCanvasLabel"></canvas>
+          </div>
+          <div class="trace-controls">
+            <button class="btn btn-primary btn-sm" id="btn-analyze">Analyze Heat-Map</button>
+            <button class="btn btn-sm" id="btn-replay">Replay</button>
+            <button class="btn btn-sm" id="btn-undo">Undo</button>
+            <button class="btn btn-sm" id="btn-clear">Clear</button>
+            <button class="btn btn-sm" id="btn-mark-done">Mark Practiced</button>
+          </div>
+          <div class="trace-sliders">
+            <label class="slider-row">
+              <span class="slider-label">Ghost Guide Opacity (<span id="lbl-opacity">22%</span>)</span>
+              <input type="range" id="guide-opacity" min="0" max="60" value="22">
+            </label>
+            <label class="slider-row">
+              <span class="slider-label">Brush Width (<span id="lbl-brush">14px</span>)</span>
+              <input type="range" id="brush-size" min="6" max="28" value="14">
+            </label>
+          </div>
+          <div class="heat-panel">
+            <div class="heat-scores">
+              <div class="mini-stat" style="background:var(--surface)">
+                <div class="k">Overall</div>
+                <div class="v mono" id="hs-overall">—</div>
+              </div>
+              <div class="mini-stat" style="background:var(--surface)">
+                <div class="k">Coverage</div>
+                <div class="v mono" id="hs-cov">—</div>
+              </div>
+              <div class="mini-stat" style="background:var(--surface)">
+                <div class="k">Precision</div>
+                <div class="v mono" id="hs-prec">—</div>
+              </div>
+            </div>
+            <div class="heat-legend">
+              <span><i class="dot-lg" style="background:#16a34a"></i>On-path</span>
+              <span><i class="dot-lg" style="background:#f59e0b"></i>Near-path</span>
+              <span><i class="dot-lg" style="background:#ef4444"></i>Off-path</span>
+              <span><i class="dot-lg" style="background:#0ea5a4"></i>Missed guide</span>
+            </div>
+          </div>
+        </div>
+        <div style="display:grid;gap:14px">
+          <div class="card">
+            <div class="glyph-info-head">
+              <div class="big-glyph-box" id="tr-big"></div>
+              <div>
+                <div style="font-size:20px;font-weight:700" id="tr-sound"></div>
+                <div class="bridge bridge-only" style="font-size:16px;color:var(--accent);font-weight:600" id="tr-bridge"></div>
+                <div style="font-size:12px;color:var(--muted);margin-top:2px" id="tr-meta">Box 1 · 0 traces</div>
+              </div>
+            </div>
+            <p style="margin:0 0 10px;font-size:13.5px" id="tr-tip"></p>
+            <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center" id="tr-look-wrap"></div>
+          </div>
+          <div class="card">
+            <div class="pill-row" id="trace-filter-pills"><!-- built from the language's categories --></div>
+            <div class="picker-grid" id="trace-picker"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+    <section id="view-matrix" class="view" aria-labelledby="matrix-title">
+      <div class="section-head">
+        <div>
+          <h1 id="matrix-title">Phonetic Matrix</h1>
+          <p data-text="matrixDesc"></p>
+        </div>
+      </div>
+      <div class="card" style="margin-bottom:18px" id="syllable-card">
+        <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px">
+          <div>
+            <strong style="font-size:15px" id="syllable-table-title"></strong>
+            <div style="font-size:12.5px;color:var(--muted)"><span data-text="syllableTableDesc"></span>
+              <span class="target" style="font-size:17px;color:var(--accent);font-weight:700" id="syllable-base-label"></span></div>
+          </div>
+          <button class="btn btn-sm" id="syllable-trace-base">Trace Base</button>
+        </div>
+        <div class="syllable-grid" id="syllable-grid"></div>
+      </div>
+      <div id="matrix-sections"></div>
+    </section>
+    <section id="view-words" class="view" aria-labelledby="words-title">
+      <div class="section-head">
+        <div>
+          <h1 id="words-title">Words & Reading Rules</h1>
+          <p data-text="wordsDesc"></p>
+        </div>
+        <div class="pill-row">
+          <button class="pill active" id="subtab-vocab">Vocabulary</button>
+          <button class="pill" id="subtab-rules">Reading Rules</button>
+        </div>
+      </div>
+      <div id="vocab-pane">
+        <div class="toolbar">
+          <input
+              type="search"
+              class="search-input"
+              id="word-search"
+              data-text-aria="searchLabel"
+              data-text-placeholder="searchPlaceholder">
+          <label class="toggle-chip bridge-only"><input type="checkbox" id="toggle-bridge" checked> <span data-text="bridgeToggle"></span></label>
+          <label class="toggle-chip"><input type="checkbox" id="toggle-tr" checked> Transliteration</label>
+          <label class="toggle-chip"><input type="checkbox" id="toggle-readable"> Only words I can read</label>
+        </div>
+        <div class="pill-row" style="margin-bottom:14px" id="word-cats"></div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:10px" id="word-count"></div>
+        <div class="words-grid" id="words-grid"></div>
+      </div>
+      <div id="rules-pane" style="display:none">
+        <div class="rules-grid" id="rules-grid"></div>
+      </div>
+    </section>
+    <section id="view-quiz" class="view" aria-labelledby="quiz-title">
+      <div class="section-head">
+        <div>
+          <h1 id="quiz-title">Quiz Studio</h1>
+          <p>Short drills on letters and words — letters you miss go back into Review</p>
+        </div>
+        <div class="pill-row"><span class="tag tag-green" id="quiz-streak-pill">Best Streak: 0</span></div>
+      </div>
+      <div class="quiz-wrap">
+        <div class="card quiz-setup" id="quiz-setup">
+          <div>
+            <strong class="setup-label">LETTERS</strong>
+            <div class="mode-grid" id="quiz-modes">
+              <button type="button" class="mode-card active" data-mode="g2s">
+                <strong>Letter → Sound</strong>
+                <span>See a letter, pick its sound</span>
+              </button>
+              <button type="button" class="mode-card" data-mode="s2g">
+                <strong>Sound → Letter</strong>
+                <span>Hear it in your head, pick the letter</span>
+              </button>
+              <button type="button" class="mode-card" data-mode="type">
+                <strong>Type the Sound</strong>
+                <span>See a letter, type how it sounds</span>
+              </button>
+              <button type="button" class="mode-card" data-mode="look">
+                <strong>Look-alike Drill</strong>
+                <span>Tell apart letters that look similar</span>
+              </button>
+              <button type="button" class="mode-card" data-mode="signs" id="mode-signs">
+                <strong data-text="signsQuizTitle"></strong>
+                <span data-text="signsQuizDesc"></span>
+              </button>
+              <button type="button" class="mode-card bridge-only" data-mode="bridge" id="mode-bridge">
+                <strong data-text="bridgeQuizTitle"></strong>
+                <span data-text="bridgeQuizDesc"></span>
+              </button>
+            </div>
+            <strong class="setup-label" style="margin-top:14px">WORDS</strong>
+            <div class="mode-grid">
+              <button type="button" class="mode-card" data-mode="word">
+                <strong>Word → Meaning</strong>
+                <span data-text="wordToMeaningDesc"></span>
+              </button>
+              <button type="button" class="mode-card" data-mode="w2m">
+                <strong>Meaning → Word</strong>
+                <span data-text="meaningToWordDesc"></span>
+              </button>
+            </div>
+          </div>
+          <div>
+            <strong class="setup-label">PRACTISE WITH</strong>
+            <div class="pill-row" id="quiz-scope-pills">
+              <button type="button" class="pill active" data-scope="learned">What I’ve learned</button>
+              <button type="button" class="pill" data-scope="unit" id="scope-unit">Current stage</button>
+              <button type="button" class="pill" data-scope="all">Everything</button>
+            </div>
+          </div>
+          <div
+              style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-top:8px;border-top:1px solid var(--border)">
+            <label class="toggle-chip"><input type="checkbox" id="quiz-lookalike" checked> Look-alike distractors
+              (recommended)</label>
+            <div class="pill-row" id="quiz-len-pills">
+              <button class="pill active" data-len="10">10</button>
+              <button class="pill" data-len="15">15</button>
+              <button class="pill" data-len="20">20</button>
+              <button class="pill" data-len="0">Endless</button>
+            </div>
+          </div>
+          <button class="btn btn-primary" style="padding:12px;font-size:14px" id="quiz-start-btn">Start Quiz
+            Session</button>
+        </div>
+        <div class="card" id="quiz-active" style="display:none">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px">
+            <span class="tag tag-accent" id="qz-progress-lbl">Question 1 / 10</span>
+            <div style="display:flex;gap:8px;align-items:center">
+              <span class="tag" id="qz-score-lbl">Score: 0</span>
+              <span class="tag tag-amber" id="qz-streak-lbl">Streak: 0</span>
+              <button class="btn btn-sm" id="qz-quit-btn">Quit</button>
+            </div>
+          </div>
+          <div class="progress-bar"><i id="qz-bar" style="width:0%"></i></div>
+          <div class="quiz-prompt-box">
+            <div style="font-size:12px;color:var(--muted);font-weight:600;margin-bottom:6px" id="qz-instr">Choose
+              the correct sound</div>
+            <div id="qz-prompt"></div>
+          </div>
+          <div class="quiz-options" id="qz-options"></div>
+          <form class="type-answer" id="qz-type-form" autocomplete="off" hidden>
+            <label for="qz-type-input" class="sr-only">Type the sound</label>
+            <input
+                id="qz-type-input"
+                class="search-input"
+                data-text-placeholder="typePlaceholder"
+                autocapitalize="off"
+                autocorrect="off"
+                spellcheck="false"
+                enterkeyhint="done">
+            <button type="submit" class="btn btn-primary" id="qz-type-check">Check</button>
+            <button type="button" class="btn" id="qz-type-giveup">Show answer</button>
+            <small class="type-hint" data-text="typeHint"></small>
+          </form>
+          <div class="quiz-feedback" id="qz-feedback" aria-live="polite"></div>
+          <button
+              class="btn btn-primary"
+              style="width:100%;margin-top:12px;padding:11px;display:none"
+              id="qz-next-btn">
+            Next Question →
+          </button>
+        </div>
+        <div class="card" id="quiz-summary" style="display:none;text-align:center;padding:28px 20px">
+          <div style="font-size:13px;font-weight:600;color:var(--muted)">SESSION COMPLETE</div>
+          <div
+              style="font-size:44px;font-weight:800;letter-spacing:-0.03em;margin:6px 0;color:var(--accent)"
+              id="qs-pct">
+            100%
+          </div>
+          <p style="margin:0 0 18px;color:var(--muted);font-size:13.5px" id="qs-detail"></p>
+          <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+            <button class="btn btn-primary" id="qs-again">Run Again</button>
+            <button class="btn" id="qs-back">Change Mode</button>
+            <button class="btn" data-go="review">Go to Review</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+  <nav class="bottom-nav" aria-label="Mobile navigation">
+    <button class="bnav-btn active" data-tab="home" aria-current="page">
+      <svg
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round">
+        <path d="M3 11l9-7 9 7"/>
+        <path d="M5 10v10h14V10"/>
+        <path d="M10 20v-6h4v6"/>
+      </svg>
+      Home
+    </button>
+    <button class="bnav-btn" data-tab="review">
+      <span class="bnav-dot" id="nav-due-mob">0</span>
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="5" width="18" height="14" rx="2"/>
+        <path d="M3 10h18"/>
+      </svg>
+      Review
+    </button>
+    <button class="bnav-btn" data-tab="trace">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M12 19l7-7 3 3-7 7-3-3z"/>
+        <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/>
+      </svg>
+      Trace
+    </button>
+    <button class="bnav-btn" data-tab="matrix">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="3" y="3" width="7" height="7"/>
+        <rect x="14" y="3" width="7" height="7"/>
+        <rect x="14" y="14" width="7" height="7"/>
+        <rect x="3" y="14" width="7" height="7"/>
+      </svg>
+      Matrix
+    </button>
+    <button class="bnav-btn" data-tab="words">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/>
+        <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/>
+      </svg>
+      Words
+    </button>
+    <button class="bnav-btn" data-tab="quiz">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="12" cy="12" r="10"/>
+        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/>
+        <line x1="12" y1="17" x2="12.01" y2="17"/>
+      </svg>
+      Quiz
+    </button>
+  </nav>
+  <div class="modal-backdrop" id="settings-modal" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+      <div class="modal-head">
+        <h2 id="settings-title">Data & Settings</h2>
+        <button class="icon-btn" id="close-settings" aria-label="Close">✕</button>
+      </div>
+      <div class="kpi-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:14px">
+        <div class="kpi">
+          <div class="kpi-label">Mastered (Box 4–5)</div>
+          <div class="kpi-val mono" id="st-mastered">0 / 90</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Letters practiced</div>
+          <div class="kpi-val mono" id="st-traced">0 / 90</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Avg writing score</div>
+          <div class="kpi-val mono" id="st-avg-heat">—</div>
+        </div>
+        <div class="kpi">
+          <div class="kpi-label">Quiz Accuracy</div>
+          <div class="kpi-val mono" id="st-q-acc">—</div>
+        </div>
+      </div>
+      <div class="setting-row">
+        <div><strong>Theme</strong><small>System matches device preference</small></div>
+        <select id="theme-select" class="btn btn-sm" aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </div>
+      <div class="setting-row">
+        <div>
+          <strong>Daily new letters</strong>
+          <small>How many letters you haven’t met yet are introduced in Review each day</small>
+        </div>
+        <select id="new-limit-select" class="btn btn-sm" aria-label="Daily new letters limit"></select>
+      </div>
+      <div class="setting-row">
+        <div>
+          <strong>Export Progress (JSON)</strong>
+          <small>Download a backup of review, writing and quiz progress</small>
+        </div>
+        <button class="btn btn-primary btn-sm" id="export-btn">Export JSON</button>
+      </div>
+      <div class="setting-row">
+        <div>
+          <strong>Import Progress (JSON)</strong>
+          <small>Merge keeps higher box/best score; Replace overwrites</small>
+        </div>
+        <div class="setting-controls">
+          <select id="import-mode" class="btn btn-sm" aria-label="Import mode">
+            <option value="merge">Merge</option>
+            <option value="replace">Replace</option>
+          </select>
+          <button class="btn btn-sm" id="import-btn">Choose File</button>
+          <input type="file" id="import-file" accept=".json,application/json" class="sr-only">
+        </div>
+      </div>
+      <div class="setting-row">
+        <div><strong>Offline Cache</strong><small id="sw-detail">Checking service worker…</small></div>
+        <span class="tag tag-accent" data-version></span>
+      </div>
+      <div class="setting-row">
+        <div>
+          <strong>Reset All Progress</strong>
+          <small>Clears review progress, writing scores, quiz stats and streak on this device</small>
+        </div>
+        <button class="btn btn-danger btn-sm" id="reset-btn">Reset</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status"></div>
+  <script src="languages/index.js"></script>
+  <script src="core/loader.js"></script>
+</body>
+</html>

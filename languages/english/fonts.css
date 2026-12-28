@@ -1,0 +1,10 @@
+/* English pack — fonts (the fonts themselves are declared once in fonts/fonts.css)
+ * --font-target: letters, words and the tracing guide (Hind, Latin letters only)
+ * --font-bridge: the bridge scripts (Malayalam and Devanagari)
+ * --script-font: lets Malayalam and Hindi meanings inside the interface use the bundled fonts
+ */
+:root {
+  --script-font: "Studio Malayalam", "Studio Devanagari";
+  --font-target: "Studio Latin", "Studio Malayalam", "Studio Devanagari", system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+  --font-bridge: "Studio Malayalam", "Studio Devanagari", "Noto Sans Malayalam", "Noto Sans Devanagari", "Nirmala UI", system-ui, sans-serif;
+}

@@ -1,0 +1,10 @@
+/* Hindi pack — fonts (the fonts themselves are declared once in fonts/fonts.css)
+ * --font-target: letters, words and the tracing guide
+ * --font-bridge: the bridge script (Malayalam)
+ * --script-font: placed first in the interface font, so Devanagari inside English text matches
+ */
+:root {
+  --script-font: "Studio Devanagari", "Studio Malayalam";
+  --font-target: "Studio Devanagari", "Studio Malayalam", "Noto Sans Devanagari", "Kohinoor Devanagari", "Nirmala UI", system-ui, sans-serif;
+  --font-bridge: "Studio Malayalam", "Noto Sans Malayalam", "Nirmala UI", system-ui, sans-serif;
+}

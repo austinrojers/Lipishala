@@ -1,0 +1,10 @@
+/* TEMPLATE — fonts for a new language pack
+ * Bundled fonts are declared once in fonts/fonts.css (add an @font-face there for a new script, and
+ * keep its licence in fonts/). This file only chooses which fonts the pack uses.
+ * Keep '../../fonts/fonts.css' and 'fonts.css' in the pack's "styles" in languages/index.js.
+ */
+:root {
+  /* --script-font: "Studio Greek"; */
+  --font-target: system-ui, sans-serif; /* letters, words and the tracing guide */
+  --font-bridge: system-ui, sans-serif; /* the bridge script, if any */
+}

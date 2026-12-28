@@ -1,0 +1,59 @@
+/* Lipishala — bundled fonts, shared by every language pack (and the language-selection page)
+ * Hind and Hind Kochi by the Indian Type Foundry (SIL Open Font License 1.1, see OFL.txt), trimmed to
+ * one script each with tools/subset_font.py. unicode-range means a browser only downloads a file when
+ * text in that script is on screen. A pack lists this file first in its "styles" and then sets
+ * --font-target, --font-bridge and --script-font in its own fonts.css.
+ */
+@font-face {
+  font-family: "Studio Malayalam";
+  src: url("hind-kochi-malayalam-400.woff2") format("woff2");
+  font-weight: 100 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Studio Malayalam";
+  src: url("hind-kochi-malayalam-600.woff2") format("woff2");
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0D00-0D7F, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Studio Devanagari";
+  src: url("hind-devanagari-400.woff2") format("woff2");
+  font-weight: 100 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Studio Devanagari";
+  src: url("hind-devanagari-600.woff2") format("woff2");
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0900-097F, U+1CD0-1CFF, U+A8E0-A8FF, U+200C-200D, U+25CC;
+}
+
+@font-face {
+  font-family: "Studio Latin";
+  src: url("hind-latin-400.woff2") format("woff2");
+  font-weight: 100 500;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF;
+}
+
+@font-face {
+  font-family: "Studio Latin";
+  src: url("hind-latin-600.woff2") format("woff2");
+  font-weight: 600 900;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+0020-007E, U+00A0-00FF;
+}

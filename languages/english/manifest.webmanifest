@@ -1,0 +1,17 @@
+{
+  "name": "ABC — English Script Studio",
+  "short_name": "ABC",
+  "description": "Offline app for daily English (Roman script) practice, with every letter and word shown in Malayalam and Hindi script.",
+  "start_url": "../../?lang=english",
+  "scope": "../../",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0d1114",
+  "theme_color": "#0e6f64",
+  "lang": "en",
+  "categories": [
+    "education",
+    "utilities"
+  ],
+  "icons": []
+}
