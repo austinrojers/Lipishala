@@ -645,7 +645,7 @@ function applyTheme() {
   tplShownKey = '';
   if (currentTab === 'trace') {
     renderTemplateCache(true);
-    redrawUserStrokes();
+    if (!heatActive) redrawUserStrokes();
   }
 }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -848,6 +848,12 @@ function applyNav(s) {
       $('quiz-setup').style.display = target === 'setup' ? 'grid' : 'none';
       $('quiz-active').style.display = target === 'active' ? 'block' : 'none';
       $('quiz-summary').style.display = target === 'summary' ? 'block' : 'none';
+      if (s.quizView !== target) {
+        navStack[navPos] = Object.assign({}, navStack[navPos], { quizView: target });
+        if (histSynced) {
+          try { history.replaceState(navStack[navPos], '', navHash(navStack[navPos])); } catch (_) {}
+        }
+      }
     }
 
     updateBackBtn();
@@ -2096,7 +2102,7 @@ function nextQuizQ() {
 }
 
 function answerQuiz(oi) {
-  if (!qState || qState.answered || qState.mode === 'type') return;
+  if (!qState || qState.answered || qState.mode === 'type' || oi < 0 || oi >= qState.opts.length) return;
   const chosen = qState.opts[oi];
   const ok = chosen === qState.curIdx;
   const btns = $('qz-options').children;
@@ -2189,7 +2195,8 @@ function finishQuiz() {
     $('quiz-setup').style.display = 'grid';
     lastSessionMsg = answered ? `Last look-alike check: ${qState.score} of ${answered} correct.` : '';
     replaceNav({ tab: 'quiz', quizView: 'setup', modal: false });
-    finishSessionStep(answered > 0);
+    const completed = qState.total > 0 ? answered >= qState.total : answered > 0;
+    finishSessionStep(completed);
     return;
   }
   $('quiz-summary').style.display = 'block';
@@ -2340,7 +2347,8 @@ function lookNeighbors(i) {
 }
 function buildLookDeck(scope = qScope) {
   const out = [], seen = new Set();
-  const add = (i) => { if (!seen.has(i) && lookNeighbors(i).length) { seen.add(i); out.push(i); } };
+  const hasDistinctNeighbor = (i) => lookNeighbors(i).some((j) => !sameAnswer(i, j, false));
+  const add = (i) => { if (!seen.has(i) && hasDistinctNeighbor(i)) { seen.add(i); out.push(i); } };
   let note = '';
   if (scope === 'all') {
     for (const [a, b] of confusionPairs()) { add(a); add(b); }
@@ -2377,6 +2385,14 @@ function lookOptions(i) {
   const opts = [i];
   for (const j of conf.concat(nb)) {
     if (opts.length < 4 && !opts.includes(j) && !opts.some((k) => sameAnswer(k, j, false))) opts.push(j);
+  }
+  if (opts.length < 2) {
+    for (const j of shuffle(ITEMS.map((_, k) => k))) {
+      if (!opts.includes(j) && !opts.some((k) => sameAnswer(k, j, false))) {
+        opts.push(j);
+        if (opts.length >= 2) break;
+      }
+    }
   }
   return shuffle(opts);
 }
@@ -2846,6 +2862,14 @@ function resetQuizState() {
   $('quiz-active').style.display = 'none';
   $('quiz-summary').style.display = 'none';
   $('quiz-setup').style.display = 'grid';
+  for (let i = 0; i < navStack.length; i++) {
+    if (navStack[i] && navStack[i].tab === 'quiz' && navStack[i].quizView !== 'setup') {
+      navStack[i] = Object.assign({}, navStack[i], { quizView: 'setup' });
+    }
+  }
+  if (histSynced && navStack[navPos]) {
+    try { history.replaceState(navStack[navPos], '', navHash(navStack[navPos])); } catch (_) {}
+  }
 }
 function clearTraceCanvasState() {
   traceDrawing = false;
@@ -2887,6 +2911,9 @@ function mergeProgress(inc) {
         lapses: Math.max(mine ? mine.lapses : 0, theirs.lapses),
         introducedDay: (mine && mine.introducedDay) || theirs.introducedDay,
       };
+    } else {
+      mine.lapses = Math.max(mine.lapses, theirs.lapses);
+      if (!mine.introducedDay && theirs.introducedDay) mine.introducedDay = theirs.introducedDay;
     }
   }
   for (const [i, theirs] of Object.entries(inc.writing)) {
@@ -3050,6 +3077,7 @@ document.querySelectorAll('#trace-mode .seg-btn').forEach((b) => {
 $('btn-replay').addEventListener('click', () => {
   if (!traceStrokes.length) { toast('Nothing to replay yet.'); return; }
   clearHeatOverlay();
+  clearHeatScores();
   stopReplay();
   let totalPts = 0;
   for (let i = 0; i < traceStrokes.length; i++) totalPts += traceStrokes[i].length;
@@ -3108,6 +3136,7 @@ brushSlider.addEventListener('input', (e) => {
   state.prefs.brushSize = clampInt(e.target.value, 6, 28, 14);
   lblBrush.textContent = `${state.prefs.brushSize}px`;
   scheduleSave();
+  if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
   redrawUserStrokes();
 });
 brushSlider.addEventListener('change', persistState);
@@ -3314,6 +3343,11 @@ document.addEventListener('keydown', (e) => {
   const modalOpen = $('settings-modal').classList.contains('open');
   if (e.key === 'Escape' && modalOpen) { closeSettings(); return; }
   if (modalOpen) return;
+  if (e.key === 'Escape' && langMenuOpen()) {
+    e.preventDefault();
+    closeLangMenu($('lang-switch').contains(document.activeElement));
+    return;
+  }
   const tag = e.target.tagName;
   if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return; // typing, not a shortcut
   const isGradeKey = ['1', '2', '3', '4'].includes(e.key);
@@ -3354,11 +3388,24 @@ window.addEventListener('pagehide', () => {
 const canUseServiceWorker = 'serviceWorker' in navigator
   && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname));
 if (canUseServiceWorker) {
-  window.addEventListener('load', () => {
-    navigator.serviceWorker.register('./sw.js').then(() => {
+  const registerSW = () => {
+    navigator.serviceWorker.register('./sw.js').then((reg) => {
       $('sw-badge').textContent = 'Caching…';
       $('sw-detail').textContent = 'Service worker registered — preparing offline files…';
-      navigator.serviceWorker.ready.then((readyReg) => {
+      const waitForActive = (sw) => new Promise((resolve) => {
+        if (!sw || sw.state === 'activated' || sw.state === 'redundant') { resolve(); return; }
+        const onChange = () => {
+          if (sw.state === 'activated' || sw.state === 'redundant') {
+            sw.removeEventListener('statechange', onChange);
+            resolve();
+          }
+        };
+        sw.addEventListener('statechange', onChange);
+      });
+      const pending = reg.installing || reg.waiting;
+      (pending ? waitForActive(pending) : Promise.resolve())
+        .then(() => navigator.serviceWorker.ready)
+        .then((readyReg) => {
         // Pre-cache every asset (including fonts) for the learner's chosen language(s)
         const ids = (window.ScriptStudio.chosen || []).filter(Boolean).map((l) => l.id);
         if (!readyReg.active || !ids.length) {
@@ -3397,7 +3444,9 @@ if (canUseServiceWorker) {
       $('sw-badge').textContent = 'Local Mode';
       $('sw-detail').textContent = 'Run via localhost or HTTPS for offline caching.';
     });
-  });
+  };
+  if (document.readyState === 'complete') registerSW();
+  else window.addEventListener('load', registerSW);
 } else {
   $('sw-badge').textContent = 'Local Mode';
   $('sw-detail').textContent = `Serve over HTTP localhost or GitHub Pages to enable SW v${APP_VERSION}.`;

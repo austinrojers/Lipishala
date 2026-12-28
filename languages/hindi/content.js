@@ -160,7 +160,7 @@ ScriptStudio.define('content', {
     { ch: "फ़", category: "nukta", subgroup: "Dotted letter", group: "nukta", sound: "fa", bridge: "ഫ", ipa: "/f/",
       lookAlikes: ["फ"],
       tip: "f, as in कॉफ़ी. The dot changes फ." },
-    { ch: "ख़", category: "nukta", subgroup: "Dotted letter", group: "nukta", sound: "kha", bridge: "ഖ", ipa: "/x/",
+    { ch: "ख़", category: "nukta", subgroup: "Dotted letter", group: "nukta", sound: "ḵha", bridge: "ഖ", ipa: "/x/",
       lookAlikes: [],
       tip: "A throaty kh (ख़रीदें). Many speakers say ख." },
     { ch: "ग़", category: "nukta", subgroup: "Dotted letter", group: "nukta", sound: "ġa", bridge: "ഗ", ipa: "/ɣ/",

@@ -16,8 +16,13 @@ The three packs share the same 256 everyday meanings, so a word learnt in one la
 lipishala/
 ├── index.html               # Page structure only; no language-specific text
 ├── manifest.webmanifest     # Neutral install settings (used when no language manifest applies)
-├── sw.js                    # Offline support; caches core files + every language pack (shared files once)
+├── sw.js                    # Offline support; caches core files on install and chosen language packs on demand
 ├── README.md
+├── icons/                   # App icons (favicon, PWA install and maskable icons)
+│   ├── icon.svg             #   browser favicon (SVG)
+│   ├── icon-192.png         #   192 px app & Apple touch icon
+│   ├── icon-512.png         #   512 px app icon
+│   └── icon-maskable-512.png #  512 px maskable icon (Android adaptive icons)
 ├── tools/                   # For developers: build fonts and tracing guides (not loaded by the app)
 │   ├── subset_font.py       #   trims a font to one script, as WOFF2
 │   └── make_glyphs.py       #   generates a pack's glyphs.js from its font
@@ -80,14 +85,18 @@ The bundled fonts and all three `glyphs.js` files were made this way (Malayalam 
 
 ## Icons
 
-The app currently has **no icons**. When they are ready:
+The app icons live in the top-level `icons/` folder and are wired into `index.html`, `sw.js` (`CORE_ASSETS`), the root `manifest.webmanifest`, and each language pack's manifest (`../../icons/…`):
 
-1. Put them in an `icons/` folder at the top level (e.g. `icon.svg`, `icon-192.png`, `icon-512.png`, and `icon-maskable-512.png` for Android).
-2. List them in the `icons` array of `manifest.webmanifest` and of each pack's manifest (from a pack folder, the path is `../../icons/…`).
-3. Add `<link rel="icon">` and `<link rel="apple-touch-icon">` to `index.html` (a comment marks the place).
-4. Add the files to `CORE_ASSETS` in `sw.js` and change `SCRIPT_STUDIO_VERSION` in `languages/index.js`. Every file listed there must exist, or offline support won't install.
+- `icon.svg` — SVG favicon (`"sizes": "any"`, `"purpose": "any"`).
+- `icon-192.png` — 192×192 PNG icon and Apple touch icon (`"purpose": "any"`).
+- `icon-512.png` — 512×512 PNG icon (`"purpose": "any"`).
+- `icon-maskable-512.png` — 512×512 opaque safe-zone icon for Android adaptive shapes (`"purpose": "maskable"`).
 
-Browsers may not offer **Install app** until the manifest has at least a 192 px and a 512 px icon; the app works normally in the browser without them.
+To replace or add icons:
+
+1. Update the files in `icons/` (keeping the same filenames if possible).
+2. If you add or rename files, update the `icons` array in `manifest.webmanifest` and each pack's manifest (`../../icons/…`), the `<link>` tags in `index.html`, and `CORE_ASSETS` in `sw.js`. Every file listed in `CORE_ASSETS` must exist, or offline support won't install.
+3. Bump `SCRIPT_STUDIO_VERSION` in `languages/index.js` so returning learners get the new icons.
 
 ## Quick Start
 

@@ -21,7 +21,10 @@ const CORE_ASSETS = [
   './languages/index.js',
   './fonts/fonts.css',
   './manifest.webmanifest',
-  // Add './icons/…' files here once the icons/ folder exists (see README → Icons)
+  './icons/icon.svg',
+  './icons/icon-192.png',
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png',
 ];
 const LANGS = self.SCRIPT_STUDIO_LANGUAGES || [];
 const LANG_BY_ID = new Map(LANGS.map((lang) => [lang.id, lang]));

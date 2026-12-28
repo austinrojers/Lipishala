@@ -2404,12 +2404,12 @@ main.ls-page {
   display: flex;
   flex-direction: column;
   padding: 36px 16px 0;
-  background-attachment: fixed;
   background:
     radial-gradient(900px 420px at 10% -10%, rgba(14,124,107,0.14), transparent 60%),
     radial-gradient(700px 380px at 95% 0%, rgba(79,70,229,0.12), transparent 60%),
     radial-gradient(600px 360px at 60% 110%, rgba(194,65,12,0.10), transparent 60%),
     var(--bg);
+  background-attachment: fixed;
 }
 .ls-hero,
 .ls-form {

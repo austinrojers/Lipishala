@@ -25,7 +25,7 @@ const FONT = (name) => [`../../fonts/${name}-400.woff2`, `../../fonts/${name}-60
 const FONT_LICENCE = '../../fonts/OFL.txt';
 
 // Single source of truth for the app & service-worker cache version
-self.SCRIPT_STUDIO_VERSION = '1.1';
+self.SCRIPT_STUDIO_VERSION = '1.2';
 
 self.SCRIPT_STUDIO_LANGUAGES = [
   {
@@ -65,7 +65,7 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     accent: '#4f46e5',
     sample: 'A b C',
     shownWith: 'Malayalam · Hindi',
-    summary: '70 letters & letter teams · 256 words',
+    summary: '70 letters & letter teams · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
     styles: SHARED_FONT_STYLES,
     manifest: 'manifest.webmanifest',
