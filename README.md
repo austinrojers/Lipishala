@@ -32,11 +32,11 @@ I would love to add more languages over time. I am still figuring out the best w
 
 Lipishala comes with three languages. You can add more without changing the core app code:
 
-| Language | App name | Script | Also shown in | Content |
-| --- | --- | --- | --- | --- |
-| Malayalam | Aksharam | Malayalam | Roman (`sound`) · Devanagari | 90 letters, 256 words, 10 rules, 11 stages |
-| Hindi | Akshar | Devanagari | Roman (`sound`) · Malayalam | 84 letters, 256 words, 10 rules, 10 stages |
-| English | ABC | Roman | Simple respelling (`sound`) · Malayalam · Hindi; meanings in Malayalam · Hindi | 70 letters (small, capital, teams), 256 words, 10 rules, 8 stages |
+| Language  | App name | Script     | Also shown in                                                                  | Content                                                           |
+| --------- | -------- | ---------- | ------------------------------------------------------------------------------ | ----------------------------------------------------------------- |
+| Malayalam | Aksharam | Malayalam  | Roman (`sound`) · Devanagari                                                   | 90 letters, 256 words, 10 rules, 11 stages                        |
+| Hindi     | Akshar   | Devanagari | Roman (`sound`) · Malayalam                                                    | 84 letters, 256 words, 10 rules, 10 stages                        |
+| English   | ABC      | Roman      | Simple respelling (`sound`) · Malayalam · Hindi; meanings in Malayalam · Hindi | 70 letters (small, capital, teams), 256 words, 10 rules, 8 stages |
 
 All three packs share the same 256 everyday meanings, so every word you learn in one language has a match in the others. **The Hindi and English packs are new—please have fluent speakers review their words and spellings before wide use** (see [Transliteration Notes](#11-transliteration-notes)).
 
@@ -50,12 +50,6 @@ python3 -m http.server 8000
 ```
 
 Open `http://localhost:8000` in your browser. Offline mode and install prompts work right away on `localhost`. Opening `index.html` directly also works, just without offline support ("Local Mode").
-
-### Deploy on GitHub Pages
-
-1. Push the contents of `lipishala/` to a GitHub repo (e.g. `github.com/<you>/lipishala`).
-2. Go to **Settings → Pages**, pick your branch (`main`) and root folder (`/`), and save.
-3. Visit `https://<username>.github.io/<repo>/` (add `?lang=<id>` to open a specific language).
 
 ### Install as an App (PWA)
 
@@ -79,20 +73,20 @@ Open `http://localhost:8000` in your browser. Offline mode and install prompts w
 
 Each letter sits in one of five boxes. After checking the answer, pick how well you knew it:
 
-| Button | Meaning | What happens |
-| --- | --- | --- |
-| **Didn't know** (1) | Wrong or blank | Back to Box 1; shown again in 10 minutes |
-| **Hard** (2) | Right, but slow | Stays in its box; shown again in 12+ hours |
-| **Knew it** (3) | Right after a pause | Moves up one box |
-| **Easy** (4) | Right instantly | Moves up two boxes (up to Box 5) |
+| Button              | Meaning             | What happens                               |
+| ------------------- | ------------------- | ------------------------------------------ |
+| **Didn't know** (1) | Wrong or blank      | Back to Box 1; shown again in 10 minutes   |
+| **Hard** (2)        | Right, but slow     | Stays in its box; shown again in 12+ hours |
+| **Knew it** (3)     | Right after a pause | Moves up one box                           |
+| **Easy** (4)        | Right instantly     | Moves up two boxes (up to Box 5)           |
 
-| Box | Name | Shown again after |
-| --- | --- | --- |
-| 1 | New | 10 minutes |
-| 2 | Learning | 1 day |
-| 3 | Familiar | 3 days |
-| 4 | Strong | 7 days |
-| 5 | Mastered | 14 days (30 days on *Easy*) |
+| Box | Name     | Shown again after           |
+| --- | -------- | --------------------------- |
+| 1   | New      | 10 minutes                  |
+| 2   | Learning | 1 day                       |
+| 3   | Familiar | 3 days                      |
+| 4   | Strong   | 7 days                      |
+| 5   | Mastered | 14 days (30 days on *Easy*) |
 
 Unstarted letters are not in any box. Keys: **Space** shows the answer, **1–4** rate it.
 
