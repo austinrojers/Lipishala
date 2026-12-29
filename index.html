@@ -6,11 +6,11 @@
   <meta name="theme-color" content="#0e6f64" id="meta-theme">
   <meta name="description" content="Lipishala — The School of Scripts. Learn to read and write new scripts, offline: spaced-repetition review, tracing with heat-map feedback, a phonetic matrix and everyday words.">
   <title>Lipishala — The School of Scripts</title>
-  <!-- Neutral app manifest; core/loader.js swaps in the chosen language's own manifest, if it has one. -->
-  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
-  <link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
-  <link rel="apple-touch-icon" href="icons/icon-192.png">
-  <link rel="manifest" href="manifest.webmanifest" id="app-manifest">
+  <!-- App manifest; core/loader.js and core/app.js swap between light and dark variants. -->
+  <link rel="icon" href="icons/light/icon.svg" type="image/svg+xml" id="favicon-svg">
+  <link rel="icon" href="icons/light/icon-192.png" type="image/png" sizes="192x192" id="favicon-png">
+  <link rel="apple-touch-icon" href="icons/light/icon-192.png" id="apple-touch-icon">
+  <link rel="manifest" href="manifest-light.webmanifest" id="app-manifest">
   <link rel="stylesheet" href="core/styles.css">
 </head>
 <!--
@@ -38,11 +38,7 @@
           </svg>
         </button>
         <div class="brand-mark" id="brand-mark" aria-hidden="true">
-          <svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M4 8.5c3.6-1.6 7.6-1.4 12 1v15c-4.4-2.4-8.4-2.6-12-1z"/>
-            <path d="M28 8.5c-3.6-1.6-7.6-1.4-12 1v15c4.4-2.4 8.4-2.6 12-1z"/>
-            <path d="M21.5 4.5l3 3-4.2 4.2-2.4.6.6-2.4z" fill="currentColor" stroke-width="1.2"/>
-          </svg>
+          <img src="icons/light/icon-192.png" alt="" width="36" height="36" id="brand-logo">
         </div>
         <div>
           <div class="brand-title"><span id="brand-name"></span><span class="brand-long" id="brand-long"></span></div>
@@ -271,6 +267,12 @@
             <canvas id="trace-template" aria-hidden="true"></canvas>
             <canvas id="trace-heat" aria-hidden="true"></canvas>
             <canvas id="trace-draw" role="img" data-text-aria="traceCanvasLabel"></canvas>
+            <div class="stylus-cursor" id="stylus-cursor" aria-hidden="true"></div>
+          </div>
+          <div class="stylus-bar" id="stylus-bar" hidden>
+            <span class="tag tag-accent">Stylus</span>
+            <label class="toggle-chip"><input type="checkbox" id="stylus-only-toggle"> Stylus only</label>
+            <label class="toggle-chip"><input type="checkbox" id="stylus-pressure-toggle" checked> Pressure</label>
           </div>
           <div class="trace-controls">
             <button class="btn btn-primary btn-sm" id="btn-analyze">Analyze Heat-Map</button>
@@ -596,6 +598,17 @@
           <option value="light">Light</option>
           <option value="dark">Dark</option>
         </select>
+      </div>
+      <div class="setting-row">
+        <div><strong>App Icon</strong><small>Match theme follows the app’s light or dark mode</small></div>
+        <div class="setting-controls">
+          <img id="icon-preview" class="icon-preview" src="icons/light/icon-192.png" alt="" width="32" height="32">
+          <select id="icon-theme-select" class="btn btn-sm" aria-label="App icon">
+            <option value="auto">Match theme</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </div>
       </div>
       <div class="setting-row">
         <div>

@@ -1,12 +1,12 @@
 {
-  "name": "ABC — English Script Studio",
-  "short_name": "ABC",
-  "description": "Offline app for daily English (Roman script) practice, with every letter and word shown in Malayalam and Hindi script.",
-  "start_url": "../../?lang=english",
-  "scope": "../../",
+  "name": "Lipishala — The School of Scripts",
+  "short_name": "Lipishala",
+  "description": "Learn to read and write new scripts, offline: Malayalam, Hindi, English and more. Spaced-repetition review, tracing with heat-map feedback and everyday words.",
+  "start_url": "./",
+  "scope": "./",
   "display": "standalone",
   "orientation": "any",
-  "background_color": "#0d1114",
+  "background_color": "#f6f7f5",
   "theme_color": "#0e6f64",
   "lang": "en",
   "categories": [
@@ -15,25 +15,25 @@
   ],
   "icons": [
     {
-      "src": "../../icons/icon.svg",
+      "src": "icons/light/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"
     },
     {
-      "src": "../../icons/icon-192.png",
+      "src": "icons/light/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "../../icons/icon-512.png",
+      "src": "icons/light/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "any"
     },
     {
-      "src": "../../icons/icon-maskable-512.png",
+      "src": "icons/light/icon-maskable-512.png",
       "sizes": "512x512",
       "type": "image/png",
       "purpose": "maskable"

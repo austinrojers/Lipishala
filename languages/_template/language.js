@@ -4,8 +4,7 @@
  * to the same <id>, replace the example values (a few Greek letters), and add an entry for the folder in
  * languages/index.js (with its card details: appName, accent, sample, shownWith, summary).
  * See README → "Adding a Language" for the full checklist.
- * Optional extras: a font in fonts/ (tools/subset_font.py), glyphs.js (tools/make_glyphs.py) and
- * manifest.webmanifest (copy the Hindi one and change the names and ?lang=<id>).
+ * Optional extras: a font in fonts/ (tools/subset_font.py) and glyphs.js (tools/make_glyphs.py).
  * Complete examples: languages/malayalam, languages/hindi (one bridge script) and languages/english
  * (two bridge scripts shown together).
  *

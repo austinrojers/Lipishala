@@ -385,6 +385,21 @@ const APP_ID = 'script-studio';
 const LEGACY = LANG.legacyProgress || null; // progress saved by older single-language builds
 const SAVE_VERSION = 1;
 const THEMES = ['system', 'light', 'dark'];
+const ICON_THEMES = ['auto', 'light', 'dark'];
+const THEME_KEY = 'lipishala-theme'; // shared light/dark theme across languages
+const ICON_THEME_KEY = 'lipishala-icon-theme'; // shared light/dark app icon override across languages
+function saveThemePref(theme) {
+  try {
+    if (theme === 'system') localStorage.removeItem(THEME_KEY);
+    else localStorage.setItem(THEME_KEY, theme);
+  } catch (_) {}
+}
+function saveIconThemePref(iconTheme) {
+  try {
+    if (iconTheme === 'auto') localStorage.removeItem(ICON_THEME_KEY);
+    else localStorage.setItem(ICON_THEME_KEY, iconTheme);
+  } catch (_) {}
+}
 const TRACE_MODES = ['trace', 'memory'];
 // "Daily new letters" choices; the last one ("All") is the number of letters in the pack
 const DAILY_NEW_OPTIONS = Array.from(new Set([6, 12, 20, ITEMS.length])).sort((a, b) => a - b);
@@ -393,8 +408,17 @@ buildLanguageUi();
 initLanguageMenu();
 
 function defaultState() {
+  let initialTheme = 'system';
+  let initialIconTheme = 'auto';
+  try {
+    const pickerTheme = localStorage.getItem(THEME_KEY);
+    if (pickerTheme === 'light' || pickerTheme === 'dark') initialTheme = pickerTheme;
+    const savedIcon = localStorage.getItem(ICON_THEME_KEY);
+    if (savedIcon === 'light' || savedIcon === 'dark') initialIconTheme = savedIcon;
+  } catch (_) {}
   return {
-    theme: 'system',
+    theme: initialTheme,
+    iconTheme: initialIconTheme,
     dailyNewLimit: 12,
     streakDays: 0,
     lastActiveDay: 0, // day number (see todayDay) of the most recent practice
@@ -409,9 +433,11 @@ function defaultState() {
       showTransliteration: true,
       lookAlikeOptions: true, // quizzes pick wrong answers that look like the right one
       guideOpacity: 22, // %
-      brushSize: 14, // px
+      brushSize: 14, // px (relative to a 340px reference canvas)
       showGrid: true,
       traceMode: 'trace', // 'trace' over the guide, or write from 'memory'
+      stylusOnly: false, // when a stylus is used, ignore finger/palm touches
+      penPressure: true, // vary ink width using stylus pressure
     },
     cards: {}, // letterIdx → see newCard()
     writing: {}, // letterIdx → see newWriting()
@@ -478,6 +504,7 @@ function fromSaved(raw) {
   const letterIdx = (ch) => (ITEM_MAP[ch] ? ITEM_MAP[ch].idx : -1);
 
   st.theme = THEMES.includes(raw.theme) ? raw.theme : 'system';
+  st.iconTheme = ICON_THEMES.includes(raw.iconTheme) ? raw.iconTheme : 'auto';
   st.dailyNewLimit = snapNewLimit(clampInt(raw.dailyNewLimit, 1, ITEMS.length, 12));
   st.streakDays = clampInt(raw.streakDays, 0, 1e6, 0);
   st.lastActiveDay = clampInt(raw.lastActiveDay, 0, 1e6, 0);
@@ -511,6 +538,8 @@ function fromSaved(raw) {
     brushSize: clampInt(prefs.brushSize, 6, 28, d.brushSize),
     showGrid: asBool(prefs.showGrid, d.showGrid),
     traceMode: TRACE_MODES.includes(prefs.traceMode) ? prefs.traceMode : d.traceMode,
+    stylusOnly: asBool(prefs.stylusOnly, d.stylusOnly),
+    penPressure: asBool(prefs.penPressure, d.penPressure),
   };
 
   for (const [ch, c] of Object.entries(raw.cards || {})) {
@@ -565,6 +594,13 @@ function loadState() {
     const saved = fromSaved(JSON.parse(raw));
     if (saved) {
       ensureToday(saved);
+      // Keep explicit theme & icon choices made globally (e.g. on the language picker or another pack)
+      try {
+        const pickerTheme = localStorage.getItem(THEME_KEY);
+        if (pickerTheme === 'light' || pickerTheme === 'dark') saved.theme = pickerTheme;
+        const savedIcon = localStorage.getItem(ICON_THEME_KEY);
+        if (savedIcon === 'light' || savedIcon === 'dark') saved.iconTheme = savedIcon;
+      } catch (_) {}
       // Saved straight back so progress imported from a legacy key is kept under the new one
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(toSaved(saved))); } catch (_) {}
       return saved;
@@ -628,6 +664,33 @@ let cachedFontTarget = 'system-ui,sans-serif'; // the language font stack (--fon
 let currentTheme = 'light';
 let currentTab = 'home';
 
+function applyIconTheme() {
+  const pref = state.iconTheme;
+  const variant = pref === 'auto' ? currentTheme : pref;
+  const svgHref = `icons/${variant}/icon.svg`;
+  const pngHref = `icons/${variant}/icon-192.png`;
+  const svg = $('favicon-svg');
+  const png = $('favicon-png');
+  const touch = $('apple-touch-icon');
+  const preview = $('icon-preview');
+  const brandLogo = $('brand-logo');
+  const sel = $('icon-theme-select');
+  const manifest = $('app-manifest');
+  if (svg && svg.getAttribute('href') !== svgHref) svg.setAttribute('href', svgHref);
+  if (png && png.getAttribute('href') !== pngHref) png.setAttribute('href', pngHref);
+  if (touch && touch.getAttribute('href') !== pngHref) touch.setAttribute('href', pngHref);
+  if (preview && preview.getAttribute('src') !== pngHref) preview.setAttribute('src', pngHref);
+  if (brandLogo && brandLogo.getAttribute('src') !== pngHref) brandLogo.setAttribute('src', pngHref);
+  if (sel) sel.value = pref;
+  if (manifest) {
+    const targetManifest = `manifest-${variant}.webmanifest`;
+    if (manifest.getAttribute('href') !== targetManifest) manifest.setAttribute('href', targetManifest);
+  }
+}
+
+const MOON_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+const SUN_ICON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>';
+
 function applyTheme() {
   const pref = state.theme;
   const dark = pref === 'dark' || (pref === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
@@ -637,6 +700,14 @@ function applyTheme() {
   if (meta) meta.setAttribute('content', dark ? '#0d1114' : '#0e6f64');
   const sel = $('theme-select');
   if (sel) sel.value = pref;
+  const qBtn = $('theme-quick-btn');
+  if (qBtn) {
+    const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+    qBtn.innerHTML = dark ? SUN_ICON_SVG : MOON_ICON_SVG;
+    qBtn.title = label;
+    qBtn.setAttribute('aria-label', label);
+  }
+  applyIconTheme();
   const cs = getComputedStyle(document.documentElement);
   cachedGridCol = cs.getPropertyValue('--grid-col').trim();
   cachedGuideCol = cs.getPropertyValue('--guide-col').trim();
@@ -1182,7 +1253,21 @@ const canvasStage = $('canvas-stage');
 const tplCanvas = $('trace-template'), heatCanvas = $('trace-heat'), drawCanvas = $('trace-draw');
 const tplCtx = tplCanvas.getContext('2d');
 const heatCtx = heatCanvas.getContext('2d');
-const drawCtx = drawCanvas.getContext('2d');
+const drawCtx = (() => {
+  try {
+    return drawCanvas.getContext('2d', { desynchronized: true }) || drawCanvas.getContext('2d');
+  } catch (_) {
+    return drawCanvas.getContext('2d');
+  }
+})();
+const stylusCursorEl = $('stylus-cursor');
+const stylusBarEl = $('stylus-bar');
+let penDetected = false;
+let lastPenTime = -1e9;
+let activePointerType = null;
+let activePointerId = null;
+let strokeStartTime = 0;
+let hoverRect = null;
 
 // Reusable offscreen buffers (allocated once, zero GC churn on glyph switch or analyze)
 const evalCanvas = document.createElement('canvas');
@@ -1415,48 +1500,145 @@ function renderTemplateCache(force = false) {
   tplShownKey = key;
 }
 
-function setDrawStyle() {
+function baseBrushWidth(scale = stageSize) {
+  return (state.prefs.brushSize / 340) * scale;
+}
+function pressureWidth(pressure, baseWidth, forEval = false) {
+  const p = typeof pressure === 'number' && Number.isFinite(pressure) ? Math.max(0, Math.min(1, pressure)) : 0.5;
+  const mult = forEval ? (0.65 + p * 0.60) : (0.55 + p * 0.80);
+  return baseWidth * mult;
+}
+function markPenDetected() {
+  lastPenTime = performance.now();
+  if (!penDetected) {
+    penDetected = true;
+    if (stylusBarEl) stylusBarEl.hidden = false;
+  }
+}
+function hideStylusCursor() {
+  hoverRect = null;
+  if (stylusCursorEl) stylusCursorEl.classList.remove('visible');
+}
+function showStylusCursor(x, y) {
+  if (!stylusCursorEl) return;
+  const d = Math.max(6, Math.round(baseBrushWidth()));
+  stylusCursorEl.style.width = `${d}px`;
+  stylusCursorEl.style.height = `${d}px`;
+  stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+  stylusCursorEl.classList.add('visible');
+}
+function resetActiveStroke() {
+  if (activePointerId !== null) {
+    try { drawCanvas.releasePointerCapture(activePointerId); } catch (_) {}
+  }
+  traceDrawing = false;
+  activePointerType = null;
+  activePointerId = null;
+  if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
+  currentStroke = null;
+  stageRect = null;
+}
+function undoLastStroke(fromEraser = false) {
+  if (!traceStrokes.length && !heatActive) return;
+  stopReplay();
+  if (heatActive) { clearHeatOverlay(); clearHeatScores(); redrawUserStrokes(); return; }
+  traceStrokes.pop();
+  clearHeatScores();
+  redrawUserStrokes();
+  if (fromEraser) toast('Erased last stroke.', 1400);
+}
+function strokeUsesPressure(s) {
+  return !!(s && s.pen && state.prefs.penPressure && s.hasPressure);
+}
+
+function setDrawStyle(width) {
   drawCtx.strokeStyle = cachedInkCol;
-  drawCtx.lineWidth = state.prefs.brushSize;
+  drawCtx.lineWidth = typeof width === 'number' ? width : baseBrushWidth();
   drawCtx.lineCap = 'round';
   drawCtx.lineJoin = 'round';
 }
 
-function drawSmoothStroke(ctx, s, scale, limit) {
+function drawSmoothStroke(ctx, s, scale, limit, forEval = false, stopAtMid = false) {
   const len = s.length;
   if (!len) return 0;
-  ctx.beginPath();
-  const x0 = s[0].x * scale, y0 = s[0].y * scale;
-  ctx.moveTo(x0, y0);
-  if (limit === 1 || len === 1) {
-    ctx.lineTo(x0 + 0.1, y0 + 0.1);
+  const baseW = forEval ? Math.max(4, baseBrushWidth(scale)) : baseBrushWidth(scale);
+  const usePressure = strokeUsesPressure(s);
+  const end = limit !== null ? Math.min(len, limit) : len;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  if (!usePressure) {
+    ctx.lineWidth = baseW;
+    ctx.beginPath();
+    const x0 = s[0].x * scale, y0 = s[0].y * scale;
+    ctx.moveTo(x0, y0);
+    if (end === 1) {
+      ctx.lineTo(x0 + 0.1, y0 + 0.1);
+      ctx.stroke();
+      return 1;
+    }
+    for (let i = 1; i < end; i++) {
+      const p = s[i - 1], c = s[i];
+      ctx.quadraticCurveTo(p.x * scale, p.y * scale, (p.x + c.x) * 0.5 * scale, (p.y + c.y) * 0.5 * scale);
+    }
+    if (end === len && !stopAtMid) {
+      const last = s[len - 1];
+      ctx.lineTo(last.x * scale, last.y * scale);
+    }
+    ctx.stroke();
+    return end;
+  }
+  // Pressure-sensitive pen stroke: draw smooth rounded midpoint segments with variable width
+  let lx = s[0].x * scale, ly = s[0].y * scale;
+  if (end === 1) {
+    ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(s[0].p, baseW, forEval));
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.lineTo(lx + 0.1, ly + 0.1);
     ctx.stroke();
     return 1;
   }
-  const end = limit !== null ? Math.min(len, limit) : len;
   for (let i = 1; i < end; i++) {
     const p = s[i - 1], c = s[i];
-    ctx.quadraticCurveTo(p.x * scale, p.y * scale, (p.x + c.x) * 0.5 * scale, (p.y + c.y) * 0.5 * scale);
+    const mx = (p.x + c.x) * 0.5 * scale;
+    const my = (p.y + c.y) * 0.5 * scale;
+    const avgP = ((p.p ?? 0.5) + (c.p ?? 0.5)) * 0.5;
+    ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(avgP, baseW, forEval));
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
+    ctx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
+    ctx.stroke();
+    lx = mx;
+    ly = my;
   }
-  if (end === len) {
+  if (end === len && !stopAtMid) {
     const last = s[len - 1];
+    ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(last.p, baseW, forEval));
+    ctx.beginPath();
+    ctx.moveTo(lx, ly);
     ctx.lineTo(last.x * scale, last.y * scale);
+    ctx.stroke();
   }
-  ctx.stroke();
   return end;
 }
 
-function redrawUserStrokes(limitPoints = null) {
+function redrawUserStrokes(limitPoints = null, stopCurrentAtMid = false) {
   drawCtx.clearRect(0, 0, stageSize, stageSize);
   setDrawStyle();
   let drawn = 0;
   for (let k = 0; k < traceStrokes.length; k++) {
     const rem = limitPoints !== null ? limitPoints - drawn : null;
     if (rem !== null && rem <= 0) return;
-    drawn += drawSmoothStroke(drawCtx, traceStrokes[k], stageSize, rem);
+    drawn += drawSmoothStroke(drawCtx, traceStrokes[k], stageSize, rem, false);
   }
   if (currentStroke && (limitPoints === null || drawn < limitPoints)) {
-    drawSmoothStroke(drawCtx, currentStroke, stageSize, limitPoints !== null ? limitPoints - drawn : null);
+    drawSmoothStroke(
+      drawCtx,
+      currentStroke,
+      stageSize,
+      limitPoints !== null ? limitPoints - drawn : null,
+      false,
+      stopCurrentAtMid
+    );
   }
 }
 
@@ -1465,18 +1647,49 @@ function flushLiveStroke() {
   if (!currentStroke || drawHead >= currentStroke.length) return;
   const s = currentStroke;
   const scale = stageSize;
-  setDrawStyle();
-  drawCtx.beginPath();
-  drawCtx.moveTo(drawLastMidX, drawLastMidY);
-  for (let i = drawHead; i < s.length; i++) {
-    const p = s[i - 1], c = s[i];
-    const mx = (p.x + c.x) * 0.5 * scale;
-    const my = (p.y + c.y) * 0.5 * scale;
-    drawCtx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
-    drawLastMidX = mx;
-    drawLastMidY = my;
+  const baseW = baseBrushWidth(scale);
+  const usePressure = strokeUsesPressure(s);
+  // If real pressure arrived after the initial uniform dot, redraw once up to the latest midpoint
+  if (usePressure && !s.renderedWithPressure) {
+    s.renderedWithPressure = true;
+    redrawUserStrokes(null, true);
+    const last = s[s.length - 1];
+    drawLastMidX = s.length > 1 ? (s[s.length - 2].x + last.x) * 0.5 * scale : last.x * scale;
+    drawLastMidY = s.length > 1 ? (s[s.length - 2].y + last.y) * 0.5 * scale : last.y * scale;
+    drawHead = s.length;
+    return;
   }
-  drawCtx.stroke();
+  if (!usePressure) {
+    setDrawStyle(baseW);
+    drawCtx.beginPath();
+    drawCtx.moveTo(drawLastMidX, drawLastMidY);
+    for (let i = drawHead; i < s.length; i++) {
+      const p = s[i - 1], c = s[i];
+      const mx = (p.x + c.x) * 0.5 * scale;
+      const my = (p.y + c.y) * 0.5 * scale;
+      drawCtx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
+      drawLastMidX = mx;
+      drawLastMidY = my;
+    }
+    drawCtx.stroke();
+  } else {
+    drawCtx.strokeStyle = cachedInkCol;
+    drawCtx.lineCap = 'round';
+    drawCtx.lineJoin = 'round';
+    for (let i = drawHead; i < s.length; i++) {
+      const p = s[i - 1], c = s[i];
+      const mx = (p.x + c.x) * 0.5 * scale;
+      const my = (p.y + c.y) * 0.5 * scale;
+      const avgP = ((p.p ?? 0.5) + (c.p ?? 0.5)) * 0.5;
+      drawCtx.lineWidth = Math.max(1, pressureWidth(avgP, baseW, false));
+      drawCtx.beginPath();
+      drawCtx.moveTo(drawLastMidX, drawLastMidY);
+      drawCtx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
+      drawCtx.stroke();
+      drawLastMidX = mx;
+      drawLastMidY = my;
+    }
+  }
   drawHead = s.length;
 }
 
@@ -1503,12 +1716,12 @@ function analyzeTrace() {
 
   const n = DIST_GRID;
   evalCtx.clearRect(0, 0, n, n);
-  evalCtx.lineWidth = Math.max(4, (state.prefs.brushSize / stageSize) * n);
+  evalCtx.lineWidth = Math.max(4, baseBrushWidth(n));
   evalCtx.lineCap = 'round';
   evalCtx.lineJoin = 'round';
   evalCtx.strokeStyle = '#000';
   for (let k = 0; k < traceStrokes.length; k++) {
-    drawSmoothStroke(evalCtx, traceStrokes[k], n, null);
+    drawSmoothStroke(evalCtx, traceStrokes[k], n, null, true);
   }
 
   const uData = evalCtx.getImageData(0, 0, n, n).data;
@@ -1679,13 +1892,11 @@ function updateTraceTile(idx) {
 function selectTraceGlyph(idx) {
   if (idx < 0 || idx >= ITEMS.length) return;
   traceIdx = idx;
-  traceDrawing = false;
-  if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
+  resetActiveStroke();
   traceStrokes = [];
-  currentStroke = null;
-  stageRect = null;
   memReveal = false;
   stopReplay();
+  hideStylusCursor();
   clearHeatOverlay();
   clearHeatScores();
   updateTraceMeta();
@@ -1704,54 +1915,137 @@ function selectTraceGlyph(idx) {
 }
 
 function initTracePointer() {
-  function getNormPt(e) {
+  function getNormPt(e, isPen) {
     const r = stageRect || drawCanvas.getBoundingClientRect();
+    const rawP = isPen && typeof e.pressure === 'number' && e.pressure > 0 ? e.pressure : 0.5;
     return {
       x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
-      y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height))
+      y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
+      p: rawP,
     };
   }
+  function cancelActiveStroke() {
+    resetActiveStroke();
+    redrawUserStrokes();
+  }
+  // Guard against iOS long-press callout, selection loupe, and Scribble hijacking the canvas
+  drawCanvas.addEventListener('touchstart', (e) => { e.preventDefault(); }, { passive: false });
+  drawCanvas.addEventListener('contextmenu', (e) => { e.preventDefault(); });
+  drawCanvas.addEventListener('pointerenter', (e) => {
+    if (e.pointerType === 'pen') hoverRect = drawCanvas.getBoundingClientRect();
+  });
+  window.addEventListener('scroll', () => { hoverRect = null; }, { passive: true });
+  window.addEventListener('resize', () => { hoverRect = null; });
+
   drawCanvas.addEventListener('pointerdown', (e) => {
-    if (!e.isPrimary || traceDrawing || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    const isPen = e.pointerType === 'pen';
+    const isTouch = e.pointerType === 'touch';
+    const isMouse = e.pointerType === 'mouse';
+    if (isPen) {
+      markPenDetected();
+      // Eraser end on S Pen / Surface Pen / Wacom (button 5 or buttons bit 32)
+      if (e.button === 5 || (e.buttons & 32) !== 0) {
+        e.preventDefault();
+        hideStylusCursor();
+        undoLastStroke(true);
+        return;
+      }
+      if (e.button !== 0 && e.button !== -1) return;
+      // Palm-lands-before-nib race: if a touch stroke just started, cancel it and let the pen draw
+      if (traceDrawing && activePointerType === 'touch' && performance.now() - strokeStartTime < 180) {
+        cancelActiveStroke();
+      }
+    } else if (isMouse) {
+      if (e.button !== 0) return;
+    } else if (isTouch) {
+      // Palm rejection: ignore touch in stylus-only mode or right after a pen event
+      if (state.prefs.stylusOnly || (performance.now() - lastPenTime < 700)) {
+        e.preventDefault();
+        return;
+      }
+    }
+    if ((!e.isPrimary && !isPen) || traceDrawing) return;
     e.preventDefault();
+    hideStylusCursor();
     if (heatActive) { clearHeatOverlay(); clearHeatScores(); redrawUserStrokes(); }
     stopReplay();
     stageRect = drawCanvas.getBoundingClientRect();
-    drawCanvas.setPointerCapture(e.pointerId);
+    try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
     traceDrawing = true;
-    const p = getNormPt(e);
+    activePointerType = e.pointerType;
+    activePointerId = e.pointerId;
+    strokeStartTime = performance.now();
+    const p = getNormPt(e, isPen);
     currentStroke = [p];
+    currentStroke.pen = isPen;
+    currentStroke.hasPressure = isPen && typeof e.pressure === 'number' && e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.01;
+    currentStroke.renderedWithPressure = strokeUsesPressure(currentStroke);
     const x0 = p.x * stageSize, y0 = p.y * stageSize;
     drawLastMidX = x0;
     drawLastMidY = y0;
     drawHead = 1;
-    setDrawStyle();
+    const w0 = strokeUsesPressure(currentStroke)
+      ? Math.max(1, pressureWidth(p.p, baseBrushWidth(), false))
+      : baseBrushWidth();
+    setDrawStyle(w0);
     drawCtx.beginPath();
     drawCtx.moveTo(x0, y0);
     drawCtx.lineTo(x0 + 0.1, y0 + 0.1);
     drawCtx.stroke();
   });
+
   drawCanvas.addEventListener('pointermove', (e) => {
-    if (!traceDrawing || !currentStroke || !e.isPrimary) return;
-    e.preventDefault();
-    const p = getNormPt(e);
-    const last = currentStroke[currentStroke.length - 1];
-    const dx = p.x - last.x, dy = p.y - last.y;
-    if (dx * dx + dy * dy >= 0.000016) {
-      currentStroke.push(p);
-      if (!drawRaf) drawRaf = requestAnimationFrame(flushLiveStroke);
+    const isPen = e.pointerType === 'pen';
+    if (isPen) markPenDetected();
+    // Stylus hover preview (Apple Pencil Pro/M2+, S Pen)
+    if (isPen && !traceDrawing && e.buttons === 0) {
+      if (!hoverRect) hoverRect = drawCanvas.getBoundingClientRect();
+      showStylusCursor(e.clientX - hoverRect.left, e.clientY - hoverRect.top);
+      return;
     }
+    if (!traceDrawing || !currentStroke) return;
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
+    if (!e.isPrimary && activePointerType !== e.pointerType) return;
+    if (e.pointerType === 'touch' && state.prefs.stylusOnly) {
+      cancelActiveStroke();
+      return;
+    }
+    e.preventDefault();
+    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
+    const batch = events && events.length ? events : [e];
+    const minDistSq = isPen ? 0.000009 : 0.000016;
+    let added = false;
+    for (let i = 0; i < batch.length; i++) {
+      const ev = batch[i];
+      const p = getNormPt(ev, isPen);
+      if (isPen && typeof ev.pressure === 'number' && ev.pressure > 0 && Math.abs(ev.pressure - 0.5) > 0.01) {
+        currentStroke.hasPressure = true;
+      }
+      const last = currentStroke[currentStroke.length - 1];
+      const dx = p.x - last.x, dy = p.y - last.y;
+      if (dx * dx + dy * dy >= minDistSq) {
+        currentStroke.push(p);
+        added = true;
+      }
+    }
+    if (added && !drawRaf) drawRaf = requestAnimationFrame(flushLiveStroke);
   });
+
   function endDraw(e) {
-    if (e && e.isPrimary === false) return;
+    if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
     if (!traceDrawing) return;
     traceDrawing = false;
+    activePointerType = null;
+    activePointerId = null;
     if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
     if (currentStroke && currentStroke.length) {
       flushLiveStroke();
       if (currentStroke.length > 1) {
         const last = currentStroke[currentStroke.length - 1];
-        setDrawStyle();
+        const w = strokeUsesPressure(currentStroke)
+          ? Math.max(1, pressureWidth(last.p, baseBrushWidth(), false))
+          : baseBrushWidth();
+        setDrawStyle(w);
         drawCtx.beginPath();
         drawCtx.moveTo(drawLastMidX, drawLastMidY);
         drawCtx.lineTo(last.x * stageSize, last.y * stageSize);
@@ -1763,7 +2057,11 @@ function initTracePointer() {
     stageRect = null;
   }
   drawCanvas.addEventListener('pointerup', endDraw);
-  drawCanvas.addEventListener('pointercancel', endDraw);
+  drawCanvas.addEventListener('pointercancel', (e) => {
+    hideStylusCursor();
+    endDraw(e);
+  });
+  drawCanvas.addEventListener('pointerleave', hideStylusCursor);
 }
 
 // --- MATRIX (letter grid and vowel-sign table) ---------------------------------------------------
@@ -2814,6 +3112,7 @@ function openSettings() {
   $('st-avg-heat').textContent = avgHeat;
   $('st-q-acc').textContent = quizAcc;
   $('theme-select').value = state.theme;
+  $('icon-theme-select').value = state.iconTheme;
   state.dailyNewLimit = snapNewLimit(state.dailyNewLimit);
   $('new-limit-select').value = String(state.dailyNewLimit);
   const modal = $('settings-modal');
@@ -2856,6 +3155,9 @@ function syncTraceControls() {
   $('lbl-opacity').textContent = `${state.prefs.guideOpacity}%`;
   $('brush-size').value = state.prefs.brushSize;
   $('lbl-brush').textContent = `${state.prefs.brushSize}px`;
+  $('stylus-only-toggle').checked = state.prefs.stylusOnly;
+  $('stylus-pressure-toggle').checked = state.prefs.penPressure;
+  if (stylusBarEl) stylusBarEl.hidden = !(penDetected || state.prefs.stylusOnly);
 }
 function resetQuizState() {
   qState = null;
@@ -2872,11 +3174,9 @@ function resetQuizState() {
   }
 }
 function clearTraceCanvasState() {
-  traceDrawing = false;
-  if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
+  resetActiveStroke();
+  hideStylusCursor();
   traceStrokes = [];
-  currentStroke = null;
-  stageRect = null;
   stopReplay();
   clearHeatOverlay();
   clearHeatScores();
@@ -2953,6 +3253,8 @@ function importProgressFile(file) {
         cancelSession();
         resetQuizState();
         state = inc;
+        saveThemePref(state.theme);
+        saveIconThemePref(state.iconTheme);
         invalidateMixupsCache();
         clearTraceCanvasState();
       } else {
@@ -2978,6 +3280,7 @@ document.querySelectorAll('[data-go]').forEach((b) => b.addEventListener('click'
 
 $('theme-quick-btn').addEventListener('click', () => {
   state.theme = currentTheme === 'dark' ? 'light' : 'dark';
+  saveThemePref(state.theme);
   persistState();
   applyTheme();
 });
@@ -2986,8 +3289,15 @@ $('close-settings').addEventListener('click', closeSettings);
 $('settings-modal').addEventListener('click', (e) => { if (e.target.id === 'settings-modal') closeSettings(); });
 $('theme-select').addEventListener('change', (e) => {
   state.theme = THEMES.includes(e.target.value) ? e.target.value : 'system';
+  saveThemePref(state.theme);
   persistState();
   applyTheme();
+});
+$('icon-theme-select').addEventListener('change', (e) => {
+  state.iconTheme = ICON_THEMES.includes(e.target.value) ? e.target.value : 'auto';
+  saveIconThemePref(state.iconTheme);
+  persistState();
+  applyIconTheme();
 });
 $('new-limit-select').addEventListener('change', (e) => {
   state.dailyNewLimit = snapNewLimit(+e.target.value);
@@ -3045,21 +3355,12 @@ $('trace-picker').addEventListener('click', (e) => {
   if (b) selectTraceGlyph(+b.dataset.gi);
 });
 $('btn-analyze').addEventListener('click', analyzeTrace);
-$('btn-undo').addEventListener('click', () => {
-  if (!traceStrokes.length && !heatActive) return;
-  stopReplay();
-  if (heatActive) { clearHeatOverlay(); clearHeatScores(); redrawUserStrokes(); return; }
-  traceStrokes.pop();
-  clearHeatScores();
-  redrawUserStrokes();
-});
+$('btn-undo').addEventListener('click', () => undoLastStroke(false));
 $('btn-clear').addEventListener('click', () => {
   if (!traceStrokes.length && !heatActive && !memReveal && !traceDrawing && !currentStroke) return;
   stopReplay();
-  traceDrawing = false;
-  if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
-  currentStroke = null;
-  stageRect = null;
+  resetActiveStroke();
+  hideStylusCursor();
   traceStrokes = [];
   clearHeatOverlay();
   clearHeatScores();
@@ -3140,6 +3441,17 @@ brushSlider.addEventListener('input', (e) => {
   redrawUserStrokes();
 });
 brushSlider.addEventListener('change', persistState);
+$('stylus-only-toggle').addEventListener('change', (e) => {
+  state.prefs.stylusOnly = e.target.checked;
+  persistState();
+  toast(state.prefs.stylusOnly ? 'Stylus-only mode on — finger & palm touches ignored.' : 'Stylus & touch both enabled.', 2200);
+});
+$('stylus-pressure-toggle').addEventListener('change', (e) => {
+  state.prefs.penPressure = e.target.checked;
+  persistState();
+  if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
+  redrawUserStrokes();
+});
 syncTraceControls();
 
 document.querySelectorAll('#trace-filter-pills .pill').forEach((p) => p.addEventListener('click', () => {

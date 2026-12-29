@@ -17,7 +17,6 @@
  *   scripts    loaded in this order; language.js and content.js are required, glyphs.js is optional
  *   styles     stylesheets: the shared ../../fonts/fonts.css, then the pack's own fonts.css
  *   assets     other files to cache for offline use (the font files the pack shows, the licence)
- *   manifest   (optional) the pack's own web-app manifest, used when this language is installed as an app
  *   legacyCaches (optional) cache-name prefixes left by older builds of this language; deleted on update
  */
 const SHARED_FONT_STYLES = ['../../fonts/fonts.css', 'fonts.css'];
@@ -25,7 +24,7 @@ const FONT = (name) => [`../../fonts/${name}-400.woff2`, `../../fonts/${name}-60
 const FONT_LICENCE = '../../fonts/OFL.txt';
 
 // Single source of truth for the app & service-worker cache version
-self.SCRIPT_STUDIO_VERSION = '1.2';
+self.SCRIPT_STUDIO_VERSION = '1.8';
 
 self.SCRIPT_STUDIO_LANGUAGES = [
   {
@@ -39,7 +38,6 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     summary: '90 letters · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
     styles: SHARED_FONT_STYLES,
-    manifest: 'manifest.webmanifest',
     legacyCaches: ['malayalam-studio-'], // the earlier Malayalam-only build
     assets: [...FONT('hind-kochi-malayalam'), ...FONT('hind-devanagari'), FONT_LICENCE],
   },
@@ -54,7 +52,6 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     summary: '84 letters · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
     styles: SHARED_FONT_STYLES,
-    manifest: 'manifest.webmanifest',
     assets: [...FONT('hind-devanagari'), ...FONT('hind-kochi-malayalam'), FONT_LICENCE],
   },
   {
@@ -68,7 +65,6 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     summary: '70 letters & letter teams · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
     styles: SHARED_FONT_STYLES,
-    manifest: 'manifest.webmanifest',
     assets: [...FONT('hind-latin'), ...FONT('hind-kochi-malayalam'), ...FONT('hind-devanagari'), FONT_LICENCE],
   },
 ];

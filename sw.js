@@ -20,11 +20,16 @@ const CORE_ASSETS = [
   './core/app.js',
   './languages/index.js',
   './fonts/fonts.css',
-  './manifest.webmanifest',
-  './icons/icon.svg',
-  './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png',
+  './manifest-dark.webmanifest',
+  './manifest-light.webmanifest',
+  './icons/dark/icon.svg',
+  './icons/dark/icon-192.png',
+  './icons/dark/icon-512.png',
+  './icons/dark/icon-maskable-512.png',
+  './icons/light/icon.svg',
+  './icons/light/icon-192.png',
+  './icons/light/icon-512.png',
+  './icons/light/icon-maskable-512.png',
 ];
 const LANGS = self.SCRIPT_STUDIO_LANGUAGES || [];
 const LANG_BY_ID = new Map(LANGS.map((lang) => [lang.id, lang]));
@@ -42,7 +47,7 @@ function languageAssets(ids) {
   const files = ids.flatMap((id) => {
     const lang = LANG_BY_ID.get(id);
     if (!lang) return [];
-    return [...(lang.scripts || []), ...(lang.styles || []), ...(lang.assets || []), ...(lang.manifest ? [lang.manifest] : [])]
+    return [...(lang.scripts || []), ...(lang.styles || []), ...(lang.assets || [])]
       .map((file) => `./languages/${lang.id}/${file}`);
   });
   return toUrls(files);

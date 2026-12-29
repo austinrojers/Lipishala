@@ -5,8 +5,7 @@
  *    Learners who already have progress from an earlier build skip that page automatically.
  * 2. Chooses the current language: ?lang=<id> in the address, else the last one used, else the first
  *    chosen language. Opening ?lang=<id> for a language that isn't chosen yet adds it to the list.
- * 3. Points <link rel="manifest"> at the pack's own manifest (if it has one), so an installed app
- *    carries that language's name and opens in that language.
+ * 3. Sets the favicon and <link rel="manifest"> to the matching light/dark variant.
  * 4. Loads that language's stylesheets and scripts from languages/<id>/, in the listed order.
  *    Each pack file calls ScriptStudio.define('language' | 'content' | 'glyphs', { … }).
  * 5. Loads core/app.js, which reads ScriptStudio.pack and builds the top-bar language menu.
@@ -16,6 +15,10 @@
   const LANGS = self.SCRIPT_STUDIO_LANGUAGES || [];
   const CHOICE_KEY = 'script-studio-language'; // current language
   const LANGS_KEY = 'lipishala-languages'; // languages the learner has chosen to learn (JSON array of ids)
+  const PICKER_THEME_KEY = 'lipishala-theme'; // shared light/dark theme across languages
+  const ICON_THEME_KEY = 'lipishala-icon-theme'; // shared light/dark app icon override across languages
+  const MOON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+  const SUN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>';
   const params = new URLSearchParams(location.search);
   const known = (id) => LANGS.find((l) => l.id === id);
 
@@ -88,14 +91,52 @@
 
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
+  function setIconVariant(variant) {
+    const svg = document.getElementById('favicon-svg');
+    const png = document.getElementById('favicon-png');
+    const touch = document.getElementById('apple-touch-icon');
+    const manifest = document.getElementById('app-manifest');
+    const brandLogo = document.getElementById('brand-logo');
+    const pickerLogo = document.getElementById('ls-logo-img');
+    const pngHref = `icons/${variant}/icon-192.png`;
+    if (svg) svg.setAttribute('href', `icons/${variant}/icon.svg`);
+    if (png) png.setAttribute('href', pngHref);
+    if (touch) touch.setAttribute('href', pngHref);
+    if (brandLogo) brandLogo.setAttribute('src', pngHref);
+    if (pickerLogo) pickerLogo.setAttribute('src', pngHref);
+    if (manifest) manifest.setAttribute('href', `manifest-${variant}.webmanifest`);
+  }
+
   // --- Language-selection page -------------------------------------------------------------------
   function showLanguagePage(chosen) {
     const firstVisit = !chosen;
     const selected = new Set(chosen || []);
     document.documentElement.classList.add('ls-choosing');
-    // Theme: the app's own setting is stored per language, so follow the device here
-    const dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
-    document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
+    // Theme: explicit picker choice, else last-used language's theme, else device preference
+    const sysDark = () => !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    function initialPickerTheme() {
+      const savedPicker = store.get(PICKER_THEME_KEY);
+      if (savedPicker === 'light' || savedPicker === 'dark') return savedPicker;
+      const lastId = store.get(CHOICE_KEY);
+      if (known(lastId)) {
+        try {
+          const raw = JSON.parse(store.get(`script-studio:${lastId}:progress`) || 'null');
+          if (raw && (raw.theme === 'light' || raw.theme === 'dark')) return raw.theme;
+        } catch (_) {}
+      }
+      return sysDark() ? 'dark' : 'light';
+    }
+    function pickerIconVariant(theme) {
+      const savedIcon = store.get(ICON_THEME_KEY);
+      return (savedIcon === 'light' || savedIcon === 'dark') ? savedIcon : theme;
+    }
+    let pickerTheme = initialPickerTheme();
+    const dark = pickerTheme === 'dark';
+    const initialIcon = pickerIconVariant(pickerTheme);
+    document.documentElement.setAttribute('data-theme', pickerTheme);
+    setIconVariant(initialIcon);
+    const metaTheme = document.getElementById('meta-theme');
+    if (metaTheme) metaTheme.setAttribute('content', dark ? '#0d1114' : '#0e6f64');
     document.title = 'Choose your languages · Lipishala — The School of Scripts';
     loadStyle('fonts/fonts.css');
 
@@ -123,8 +164,9 @@
     page.innerHTML = `
       <div class="ls-hero">
         <div class="ls-brand">
-          <span class="brand-mark ls-logo" aria-hidden="true">${LOGO_SVG}</span>
+          <span class="brand-mark ls-logo" aria-hidden="true"><img src="icons/${initialIcon}/icon-192.png" alt="" width="48" height="48" id="ls-logo-img"></span>
           <span><span class="ls-title">Lipishala</span><span class="ls-tagline">The School of Scripts</span></span>
+          <button type="button" class="icon-btn ls-theme-btn" id="ls-theme-btn" aria-label="${dark ? 'Switch to light theme' : 'Switch to dark theme'}" title="${dark ? 'Switch to light theme' : 'Switch to dark theme'}">${dark ? SUN_SVG : MOON_SVG}</button>
         </div>
         <h1 id="ls-heading">${firstVisit ? 'Which scripts would you like to learn?' : 'Your languages'}</h1>
         <p class="ls-lead">${firstVisit
@@ -143,6 +185,33 @@
         </div>
       </form>`;
     document.body.appendChild(page);
+
+    const themeBtn = page.querySelector('#ls-theme-btn');
+    function applyPickerTheme(next) {
+      pickerTheme = next;
+      const isDark = next === 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      setIconVariant(pickerIconVariant(next));
+      if (metaTheme) metaTheme.setAttribute('content', isDark ? '#0d1114' : '#0e6f64');
+      if (themeBtn) {
+        const label = isDark ? 'Switch to light theme' : 'Switch to dark theme';
+        themeBtn.innerHTML = isDark ? SUN_SVG : MOON_SVG;
+        themeBtn.setAttribute('aria-label', label);
+        themeBtn.setAttribute('title', label);
+      }
+    }
+    if (themeBtn) {
+      themeBtn.addEventListener('click', () => {
+        const next = pickerTheme === 'dark' ? 'light' : 'dark';
+        store.set(PICKER_THEME_KEY, next);
+        applyPickerTheme(next);
+      });
+    }
+    if (window.matchMedia) {
+      window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', (e) => {
+        if (!store.get(PICKER_THEME_KEY)) applyPickerTheme(e.matches ? 'dark' : 'light');
+      });
+    }
 
     const form = page.querySelector('form');
     const boxes = [...form.querySelectorAll('input[type=checkbox]')];
@@ -171,11 +240,6 @@
     });
   }
 
-  // Lipishala logo: an open book with a pen nib (also used in index.html)
-  const LOGO_SVG = '<svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'
-    + '<path d="M4 8.5c3.6-1.6 7.6-1.4 12 1v15c-4.4-2.4-8.4-2.6-12-1z"/><path d="M28 8.5c-3.6-1.6-7.6-1.4-12 1v15c4.4-2.4 8.4-2.6 12-1z"/>'
-    + '<path d="M21.5 4.5l3 3-4.2 4.2-2.4.6.6-2.4z" fill="currentColor" stroke-width="1.2"/></svg>';
-
   // --- Start-up -------------------------------------------------------------------------------------
   if (!LANGS.length) { fail('No language packs are listed in languages/index.js.'); return; }
   let chosen = readChosen();
@@ -199,10 +263,24 @@
     define(part, data) { this.pack[part] = data; },
   };
 
-  if (entry.manifest) {
-    const link = document.getElementById('app-manifest');
-    if (link) link.href = dir + entry.manifest;
-  }
+  // Apply the saved icon & manifest right away so the tab icon doesn't flash before core/app.js loads
+  const savedIconVariant = (() => {
+    const sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+    const savedIcon = store.get(ICON_THEME_KEY);
+    if (savedIcon === 'light' || savedIcon === 'dark') return savedIcon;
+    const picker = store.get(PICKER_THEME_KEY);
+    try {
+      const raw = JSON.parse(store.get(`script-studio:${entry.id}:progress`) || 'null');
+      if (raw && typeof raw === 'object') {
+        if (raw.iconTheme === 'light' || raw.iconTheme === 'dark') return raw.iconTheme;
+        if (picker === 'light' || picker === 'dark') return picker;
+        if (raw.theme === 'light' || raw.theme === 'dark') return raw.theme;
+      }
+    } catch (_) {}
+    if (picker === 'light' || picker === 'dark') return picker;
+    return sysDark ? 'dark' : 'light';
+  })();
+  setIconVariant(savedIconVariant);
 
   // Stylesheets first (they declare the language font, which the tracing guide measures)
   Promise.all((entry.styles || []).map((css) => loadStyle(dir + css)))

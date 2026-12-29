@@ -101,14 +101,13 @@ When importing, choose **Merge** (keeps your stronger progress for each letter) 
 ```text
 lipishala/
 ├── index.html               # Page layout only; no language text
-├── manifest.webmanifest     # Default install settings
+├── manifest-dark.webmanifest  # Install settings (dark icon)
+├── manifest-light.webmanifest # Install settings (light icon)
 ├── sw.js                    # Offline caching (core on install, language packs on demand)
 ├── README.md
 ├── icons/                   # App icons (favicon, PWA, maskable)
-│   ├── icon.svg             #   favicon
-│   ├── icon-192.png         #   192 px app & Apple touch icon
-│   ├── icon-512.png         #   512 px app icon
-│   └── icon-maskable-512.png #  512 px maskable icon (Android)
+│   ├── dark/                #   dark variant (icon.svg, 192, 512, maskable)
+│   └── light/               #   light variant (icon.svg, 192, 512, maskable)
 ├── tools/                   # Dev scripts for fonts and tracing guides
 │   ├── subset_font.py       #   trims a font to one script (WOFF2)
 │   └── make_glyphs.py       #   builds glyphs.js from a font
@@ -129,13 +128,12 @@ lipishala/
         ├── language.js      #   names, categories, bridge scripts, matrix, transliteration rules
         ├── content.js       #   letters, words, rules, look-alikes, learning path
         ├── glyphs.js        #   tracing-guide sizing/position (optional)
-        ├── fonts.css        #   shared fonts used by this pack (optional)
-        └── manifest.webmanifest  # app name for installed PWA (optional)
+        └── fonts.css        #   shared fonts used by this pack (optional)
 ```
 
 * **Core vs. packs:** `core/` holds shared logic that works for any script. Everything language-specific lives inside `languages/<id>/`.
 * **Choosing languages:** First-time users pick scripts on the selection page (saved as `lipishala-languages`). You can change them later via **Add or change languages** (`index.html?choose`). Removing a language only hides it—progress stays saved.
-* **Start-up:** `index.html` loads `languages/index.js` and `core/loader.js`. The loader picks the language (`?lang=<id>`, last used, or first chosen), loads its manifest, styles, and scripts, then starts `core/app.js`.
+* **Start-up:** `index.html` loads `languages/index.js` and `core/loader.js`. The loader picks the language (`?lang=<id>`, last used, or first chosen), loads its styles and scripts, then starts `core/app.js`.
 * **Progress keys:** Saved per language as `script-studio:<id>:progress` with backups named `<id>-progress-<date>.json`.
 * **Older builds:** Upgrade hooks for older single-language versions live in the pack itself (`legacyProgress` and `legacyCaches`), not in `core/`. Malayalam uses both to keep earlier progress intact.
 
@@ -143,7 +141,7 @@ lipishala/
 
 1. Copy `languages/_template/` to `languages/<id>/` (e.g. `languages/tamil/`) and set `id: '<id>'` in `language.js`.
 2. Fill in `content.js` (letters, at least 4 words, word categories; rules, look-alikes, and path are optional) and `language.js` (names, categories, matrix layout). See `languages/malayalam/` for a full example.
-3. Optionally add a font, `glyphs.js`, and a `manifest.webmanifest` (see [Developer Tools](#9-developer-tools)). Without them, the app uses system fonts, centred guides, and the default manifest.
+3. Optionally add a font and `glyphs.js` (see [Developer Tools](#9-developer-tools)). Without them, the app uses system fonts and centred guides.
 4. Register the pack and list all its files in `languages/index.js` so offline mode works.
 5. Add card details (`appName`, `accent`, `sample`, `shownWith`, `summary`) for the selection page and top menu.
 6. Open `index.html?lang=<id>` and check the browser console for any missing letters or spelling mismatches.
@@ -169,18 +167,16 @@ Scripts in `tools/` run on your computer to build fonts and tracing guides (`pip
 
 After either step, bump `SCRIPT_STUDIO_VERSION` in `languages/index.js`.
 
-For a pack's `manifest.webmanifest`, use relative paths from the pack folder (`"start_url": "../../?lang=<id>"` and `"scope": "../../"`) and list it in `languages/index.js`.
-
 ## 10. Icons
 
-Icons live in `icons/` and are referenced in `index.html`, `sw.js` (`CORE_ASSETS`), the root `manifest.webmanifest`, and each pack's manifest (`../../icons/…`):
+Light and dark icon sets live in `icons/light/` and `icons/dark/` and are referenced in `index.html`, `sw.js` (`CORE_ASSETS`), and the root manifests (`manifest-light.webmanifest` / `manifest-dark.webmanifest`). By default the app icon follows the active light/dark theme; learners can also pick a fixed Light or Dark variant under **Settings → App Icon**.
 
 * `icon.svg` — favicon (`"sizes": "any"`, `"purpose": "any"`).
 * `icon-192.png` — 192×192 PNG and Apple touch icon (`"purpose": "any"`).
 * `icon-512.png` — 512×512 PNG (`"purpose": "any"`).
 * `icon-maskable-512.png` — 512×512 safe-zone icon for Android adaptive shapes (`"purpose": "maskable"`).
 
-To swap icons: replace the files in `icons/`, update paths in the manifests, `index.html`, and `sw.js` if you rename anything, and bump `SCRIPT_STUDIO_VERSION` in `languages/index.js`.
+To swap icons: replace the files in `icons/light/` and `icons/dark/`, update paths in the manifests, `index.html`, and `sw.js` if you rename anything, and bump `SCRIPT_STUDIO_VERSION` in `languages/index.js`.
 
 ## 11. Transliteration Notes
 
