@@ -15,6 +15,8 @@
  *   shownWith  (optional) scripts each letter is also shown in, e.g. 'Roman · Devanagari'
  *   summary    (optional) one line about the pack's content, e.g. '90 letters · 256 words'
  *   scripts    loaded in this order; language.js and content.js are required, glyphs.js is optional
+ *   translit   (optional) lightweight script.js descriptor used for cross-script transliteration
+ *   translitFonts (optional) font files needed only for this pack's own script (cached on demand)
  *   styles     stylesheets: the shared ../../fonts/fonts.css, then the pack's own fonts.css
  *   assets     other files to cache for offline use (the font files the pack shows, the licence)
  *   legacyCaches (optional) cache-name prefixes left by older builds of this language; deleted on update
@@ -24,7 +26,7 @@ const FONT = (name) => [`../../fonts/${name}-400.woff2`, `../../fonts/${name}-60
 const FONT_LICENCE = '../../fonts/OFL.txt';
 
 // Single source of truth for the app & service-worker cache version
-self.SCRIPT_STUDIO_VERSION = '1.8';
+self.SCRIPT_STUDIO_VERSION = '2.4';
 
 self.SCRIPT_STUDIO_LANGUAGES = [
   {
@@ -37,6 +39,8 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     shownWith: 'Roman · Devanagari',
     summary: '90 letters · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
+    translit: 'script.js',
+    translitFonts: FONT('hind-kochi-malayalam'),
     styles: SHARED_FONT_STYLES,
     legacyCaches: ['malayalam-studio-'], // the earlier Malayalam-only build
     assets: [...FONT('hind-kochi-malayalam'), ...FONT('hind-devanagari'), FONT_LICENCE],
@@ -51,6 +55,8 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     shownWith: 'Roman · Malayalam',
     summary: '84 letters · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
+    translit: 'script.js',
+    translitFonts: FONT('hind-devanagari'),
     styles: SHARED_FONT_STYLES,
     assets: [...FONT('hind-devanagari'), ...FONT('hind-kochi-malayalam'), FONT_LICENCE],
   },
@@ -64,6 +70,8 @@ self.SCRIPT_STUDIO_LANGUAGES = [
     shownWith: 'Malayalam · Hindi',
     summary: '70 letters & letter teams · 256 words · 10 reading rules',
     scripts: ['language.js', 'content.js', 'glyphs.js'],
+    translit: 'script.js',
+    translitFonts: FONT('hind-latin'),
     styles: SHARED_FONT_STYLES,
     assets: [...FONT('hind-latin'), ...FONT('hind-kochi-malayalam'), ...FONT('hind-devanagari'), FONT_LICENCE],
   },

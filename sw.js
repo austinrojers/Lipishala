@@ -16,6 +16,8 @@ const CACHE_NAME = `script-studio-v${CACHE_VERSION}`;
 const CORE_ASSETS = [
   './index.html', // every page navigation (including './') is served from this entry
   './core/styles.css',
+  './core/phonemes.js',
+  './core/translit.js',
   './core/loader.js',
   './core/app.js',
   './languages/index.js',
@@ -47,8 +49,25 @@ function languageAssets(ids) {
   const files = ids.flatMap((id) => {
     const lang = LANG_BY_ID.get(id);
     if (!lang) return [];
-    return [...(lang.scripts || []), ...(lang.styles || []), ...(lang.assets || [])]
-      .map((file) => `./languages/${lang.id}/${file}`);
+    return [
+      ...(lang.scripts || []),
+      ...(lang.translit ? [lang.translit] : []),
+      ...(lang.styles || []),
+      ...(lang.assets || []),
+    ].map((file) => `./languages/${lang.id}/${file}`);
+  });
+  return toUrls(files);
+}
+
+// Lightweight cache for transliteration-only scripts (script.js + optionally that script's own fonts)
+function translitAssets(ids, includeFonts = true) {
+  const files = ids.flatMap((id) => {
+    const lang = LANG_BY_ID.get(id);
+    if (!lang) return [];
+    return [
+      ...(lang.translit ? [lang.translit] : []),
+      ...(includeFonts && lang.translitFonts ? lang.translitFonts : []),
+    ].map((file) => `./languages/${lang.id}/${file}`);
   });
   return toUrls(files);
 }
@@ -87,18 +106,22 @@ self.addEventListener('activate', (event) => {
   );
 });
 
-// Proactively cache the learner's chosen language pack(s) so all their fonts/assets work offline
+// Proactively cache the learner's chosen language pack(s) or transliteration scripts for offline use
 self.addEventListener('message', (event) => {
   const data = event.data;
-  if (!data || data.type !== 'cache-languages' || !Array.isArray(data.ids)) return;
+  if (!data || !Array.isArray(data.ids)) return;
+  if (data.type !== 'cache-languages' && data.type !== 'cache-translit') return;
   const port = event.ports && event.ports[0];
+  const urls = data.type === 'cache-translit'
+    ? translitAssets(data.ids, data.includeFonts !== false)
+    : languageAssets(data.ids);
   event.waitUntil(
-    cacheMissing(languageAssets(data.ids))
+    cacheMissing(urls)
       .then((summary) => {
-        if (port) port.postMessage({ type: 'cache-languages-done', ...summary });
+        if (port) port.postMessage({ type: `${data.type}-done`, ...summary });
       })
       .catch(() => {
-        if (port) port.postMessage({ type: 'cache-languages-done', total: 0, failed: 1 });
+        if (port) port.postMessage({ type: `${data.type}-done`, total: 0, failed: 1 });
       })
   );
 });

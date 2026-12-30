@@ -20,6 +20,9 @@ ScriptStudio.define('language', {
   appTitle: 'Grammata — Greek Script Studio', // (optional) full name
   brandMark: 'Γ', // (optional) letter shown on the language button in the top bar
 
+  // (optional) Default transliteration script pack IDs shown before the user customises Settings
+  // defaultTranslit: ['hindi'],
+
   // (optional) Bundled font declared in fonts/fonts.css. Without it the device's own fonts are used.
   // font: { family: 'Studio Greek', sample: 'α' },
 

@@ -187,6 +187,7 @@
                 <div class="v mono" id="srs-ipa" style="font-size:15px"></div>
               </div>
             </div>
+            <div class="v-note" id="srs-voiced-note" hidden></div>
             <div class="srs-example" id="srs-example" hidden></div>
             <p class="srs-tip" id="srs-tip"></p>
             <div class="srs-look" id="srs-look"></div>
@@ -321,6 +322,7 @@
               <div>
                 <div style="font-size:20px;font-weight:700" id="tr-sound"></div>
                 <div class="bridge bridge-only" style="font-size:16px;color:var(--accent);font-weight:600" id="tr-bridge"></div>
+                <div class="v-note" id="tr-voiced-note" hidden></div>
                 <div style="font-size:12px;color:var(--muted);margin-top:2px" id="tr-meta">Box 1 · 0 traces</div>
               </div>
             </div>
@@ -374,11 +376,12 @@
               data-text-aria="searchLabel"
               data-text-placeholder="searchPlaceholder">
           <label class="toggle-chip bridge-only"><input type="checkbox" id="toggle-bridge" checked> <span data-text="bridgeToggle"></span></label>
-          <label class="toggle-chip"><input type="checkbox" id="toggle-tr" checked> Transliteration</label>
+          <label class="toggle-chip"><input type="checkbox" id="toggle-tr" checked> Roman</label>
           <label class="toggle-chip"><input type="checkbox" id="toggle-readable"> Only words I can read</label>
         </div>
         <div class="pill-row" style="margin-bottom:14px" id="word-cats"></div>
         <div style="font-size:12px;color:var(--muted);margin-bottom:10px" id="word-count"></div>
+        <div class="voiced-legend" id="voiced-legend" hidden></div>
         <div class="words-grid" id="words-grid"></div>
       </div>
       <div id="rules-pane" style="display:none">
@@ -612,6 +615,13 @@
       </div>
       <div class="setting-row">
         <div>
+          <strong>Transliteration scripts</strong>
+          <small>Choose any scripts to show alongside letters &amp; words (current language is hidden automatically)</small>
+        </div>
+        <div class="translit-picker" id="translit-picker" role="group" aria-label="Transliteration scripts"></div>
+      </div>
+      <div class="setting-row">
+        <div>
           <strong>Daily new letters</strong>
           <small>How many letters you haven’t met yet are introduced in Review each day</small>
         </div>
@@ -653,6 +663,8 @@
   </div>
   <div class="toast" id="toast" role="status"></div>
   <script src="languages/index.js"></script>
+  <script src="core/phonemes.js"></script>
+  <script src="core/translit.js"></script>
   <script src="core/loader.js"></script>
 </body>
 </html>

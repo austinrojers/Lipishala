@@ -19,6 +19,9 @@ ScriptStudio.define('language', {
     sample: 'क',
   },
 
+  // Default transliteration scripts shown before the learner customises Settings → Transliteration scripts
+  defaultTranslit: ['malayalam'],
+
   // Every letter and word is also shown in Malayalam script (its sound in Roman letters is `sound`)
   bridge: {
     name: 'Malayalam',
@@ -57,20 +60,20 @@ ScriptStudio.define('language', {
     baseNoun: 'consonant',
     defaultBase: 'क',
     signs: [
-      { sign: '', sound: 'a', bridge: '' },
-      { sign: 'ा', sound: 'ā', bridge: 'ാ' },
-      { sign: 'ि', sound: 'i', bridge: 'ി' },
-      { sign: 'ी', sound: 'ī', bridge: 'ീ' },
-      { sign: 'ु', sound: 'u', bridge: 'ു' },
-      { sign: 'ू', sound: 'ū', bridge: 'ൂ' },
-      { sign: 'ृ', sound: 'ri', bridge: 'ൃ' },
-      { sign: 'े', sound: 'e', bridge: 'േ' },
-      { sign: 'ै', sound: 'ai', bridge: 'ൈ' },
-      { sign: 'ो', sound: 'o', bridge: 'ോ' },
-      { sign: 'ौ', sound: 'au', bridge: 'ൗ' },
-      { sign: 'ं', sound: 'aṁ', bridge: 'ം' },
-      { sign: 'ः', sound: 'aḥ', bridge: 'ഃ' },
-      { sign: '्', sound: '', bridge: '്', removesVowel: true },
+      { sign: '', p: 'a', sound: 'a', bridge: '' },
+      { sign: 'ा', p: 'aa', sound: 'ā', bridge: 'ാ' },
+      { sign: 'ि', p: 'i', sound: 'i', bridge: 'ി' },
+      { sign: 'ी', p: 'ii', sound: 'ī', bridge: 'ീ' },
+      { sign: 'ु', p: 'u', sound: 'u', bridge: 'ു' },
+      { sign: 'ू', p: 'uu', sound: 'ū', bridge: 'ൂ' },
+      { sign: 'ृ', p: 'r.', sound: 'ri', bridge: 'ൃ' },
+      { sign: 'े', p: 'ee', sound: 'e', bridge: 'േ' },
+      { sign: 'ै', p: 'ai', sound: 'ai', bridge: 'ൈ' },
+      { sign: 'ो', p: 'oo', sound: 'o', bridge: 'ോ' },
+      { sign: 'ौ', p: 'au', sound: 'au', bridge: 'ൗ' },
+      { sign: 'ं', p: 'a M', sound: 'aṁ', bridge: 'ം' },
+      { sign: 'ः', p: 'a H', sound: 'aḥ', bridge: 'ഃ' },
+      { sign: '्', p: '_', sound: '', bridge: '്', removesVowel: true },
     ],
   },
 

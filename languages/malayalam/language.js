@@ -20,7 +20,10 @@ ScriptStudio.define('language', {
     sample: 'ക', // a character the font contains; used to detect when it has loaded
   },
 
-  // Familiar script shown alongside each letter. Remove this block if the language has no bridge.
+  // Default transliteration scripts shown before the learner customises Settings → Transliteration scripts
+  defaultTranslit: ['hindi'],
+
+  // Familiar script shown alongside each letter (kept for legacy wording/rules).
   bridge: {
     name: 'Devanagari',
     description: 'Hindi script', // as in "Same letter in Hindi script"
@@ -71,21 +74,21 @@ ScriptStudio.define('language', {
     // sign: added to the base · sound: replaces the inherent vowel · bridge: the bridge-script sign
     // removesVowel: the sign silences the vowel instead of adding one
     signs: [
-      { sign: '', sound: 'a', bridge: '' },
-      { sign: 'ാ', sound: 'ā', bridge: 'ा' },
-      { sign: 'ി', sound: 'i', bridge: 'ि' },
-      { sign: 'ീ', sound: 'ī', bridge: 'ी' },
-      { sign: 'ു', sound: 'u', bridge: 'ु' },
-      { sign: 'ൂ', sound: 'ū', bridge: 'ू' },
-      { sign: 'ൃ', sound: 'ṛ', bridge: 'ृ' },
-      { sign: 'െ', sound: 'e', bridge: 'े', note: '(short)' },
-      { sign: 'േ', sound: 'ē', bridge: 'े', note: '(long)' },
-      { sign: 'ൈ', sound: 'ai', bridge: 'ै' },
-      { sign: 'ൊ', sound: 'o', bridge: 'ो', note: '(short)' },
-      { sign: 'ോ', sound: 'ō', bridge: 'ो', note: '(long)' },
-      { sign: 'ൗ', sound: 'au', bridge: 'ौ' },
-      { sign: 'ം', sound: 'aṁ', bridge: 'ं' },
-      { sign: '്', sound: '', bridge: '्', removesVowel: true },
+      { sign: '', p: 'a', sound: 'a', bridge: '' },
+      { sign: 'ാ', p: 'aa', sound: 'ā', bridge: 'ा' },
+      { sign: 'ി', p: 'i', sound: 'i', bridge: 'ि' },
+      { sign: 'ീ', p: 'ii', sound: 'ī', bridge: 'ी' },
+      { sign: 'ു', p: 'u', sound: 'u', bridge: 'ु' },
+      { sign: 'ൂ', p: 'uu', sound: 'ū', bridge: 'ू' },
+      { sign: 'ൃ', p: 'r.', sound: 'ṛ', bridge: 'ृ' },
+      { sign: 'െ', p: 'e', sound: 'e', bridge: 'े', note: '(short)' },
+      { sign: 'േ', p: 'ee', sound: 'ē', bridge: 'े', note: '(long)' },
+      { sign: 'ൈ', p: 'ai', sound: 'ai', bridge: 'ै' },
+      { sign: 'ൊ', p: 'o', sound: 'o', bridge: 'ो', note: '(short)' },
+      { sign: 'ോ', p: 'oo', sound: 'ō', bridge: 'ो', note: '(long)' },
+      { sign: 'ൗ', p: 'au', sound: 'au', bridge: 'ौ' },
+      { sign: 'ം', p: 'a M', sound: 'aṁ', bridge: 'ं' },
+      { sign: '്', p: '_', sound: '', bridge: '्', removesVowel: true },
     ],
   },
 

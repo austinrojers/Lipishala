@@ -52,7 +52,22 @@ const PROJECT_TAGLINE = 'The School of Scripts';
 const PACK = window.ScriptStudio.pack;
 const LANG = PACK.language; // languages/<id>/language.js
 const CONTENT = PACK.content; // languages/<id>/content.js
-const BRIDGE = LANG.bridge || null; // familiar script shown alongside letters (optional)
+const BRIDGE = LANG.bridge || null; // legacy pack metadata (labels / rule translations)
+const ALL_PACKS = window.ScriptStudio.languages || [];
+const PACK_BY_ID = new Map(ALL_PACKS.map((l) => [l.id, l]));
+const TRANSLIT_ENGINE = window.LIPISHALA_TRANSLIT || null;
+const TRANSLIT_SCRIPTS = window.ScriptStudio.scripts || Object.create(null);
+const TRANSLIT_KEY = window.ScriptStudio.translitKey || 'lipishala-translit-scripts';
+const DEFAULT_TRANSLIT_IDS = Array.isArray(LANG.defaultTranslit)
+  ? LANG.defaultTranslit.filter((id) => id !== LANG.id && PACK_BY_ID.has(id))
+  : [];
+let selectedTranslitIds = (window.ScriptStudio.readSavedTranslitIds && window.ScriptStudio.readSavedTranslitIds())
+  || DEFAULT_TRANSLIT_IDS.slice();
+const activeBridgeIds = () => selectedTranslitIds.filter((id) => id !== LANG.id && !!TRANSLIT_SCRIPTS[id]);
+const hasBridge = () => activeBridgeIds().length > 0;
+const bridgeNamesText = () => activeBridgeIds()
+  .map((id) => (TRANSLIT_SCRIPTS[id] && TRANSLIT_SCRIPTS[id].name) || (PACK_BY_ID.get(id) && PACK_BY_ID.get(id).name) || id)
+  .join(' · ');
 const SYLLABLE_TABLE = LANG.syllableTable || null; // Matrix consonant × vowel-sign table (optional)
 const TRANSLIT = LANG.transliteration || {};
 const CATEGORY = Object.fromEntries((LANG.categories || []).map((c) => [c.id, c]));
@@ -75,8 +90,8 @@ const TEXT = {
   syllableTableDesc: 'Tap any {baseNoun} below to inspect all {signCount} syllable shapes. Current base:',
   wordsDesc: '{wordCount} high-frequency everyday {language} words with syllable breakdowns{rulesPart}',
   wordsRulesPart: ' and {ruleCount} orthography rules',
-  searchLabel: 'Search {language}, English{bridgeComma} or sound',
-  searchPlaceholder: 'Search {language}, English{bridgeComma} or sound (e.g. {searchExample})',
+  searchLabel: 'Search {language}, meaning{bridgeComma} or sound',
+  searchPlaceholder: 'Search {language}, meaning{bridgeComma} or sound (e.g. {searchExample})',
   searchExample: 'ka',
   signsQuizTitle: 'Signs',
   signsQuizDesc: 'Vowel signs and other marks',
@@ -98,10 +113,19 @@ const TEXT = {
 Object.assign(TEXT, LANG.text || {});
 const TEXT_VARS = {
   language: LANG.name,
-  bridge: BRIDGE ? BRIDGE.name : '',
-  bridgeDescription: BRIDGE ? (BRIDGE.description || BRIDGE.name) : '',
-  bridgeComma: BRIDGE ? `, ${BRIDGE.name}` : '',
+  bridge: '',
+  bridgeDescription: '',
+  bridgeComma: '',
 };
+function syncTextVars() {
+  const names = bridgeNamesText();
+  const descs = activeBridgeIds()
+    .map((id) => (PACK_BY_ID.get(id) && PACK_BY_ID.get(id).name) || id)
+    .join(' · ');
+  TEXT_VARS.bridge = names;
+  TEXT_VARS.bridgeDescription = descs || names;
+  TEXT_VARS.bridgeComma = names ? `, ${names}` : '';
+}
 function t(key, vars) {
   const all = Object.assign({}, TEXT_VARS, { searchExample: TEXT.searchExample }, vars || {});
   return String(TEXT[key] === undefined ? key : TEXT[key]).replace(/\{(\w+)\}/g, (m, k) => (k in all ? all[k] : m));
@@ -109,18 +133,159 @@ function t(key, vars) {
 
 // --- CONTENT (lookup tables built once from the language pack) ----------------------------------
 
-// Bridge-script signs that cannot stand alone are shown on a dotted circle (e.g. ◌े)
-const bridgeDisplay = (s) => (BRIDGE && BRIDGE.combiningMarks && BRIDGE.combiningMarks.test(s) ? '\u25CC' + s : s);
 const warnContent = (msg) => console.warn(`languages/${LANG.id}/content.js: ${msg}`);
+
+function translitParts(entry, opts) {
+  if (!entry || !TRANSLIT_ENGINE) return [];
+  const ids = activeBridgeIds();
+  const out = [];
+  for (const id of ids) {
+    const sc = TRANSLIT_SCRIPTS[id];
+    if (!sc) continue;
+    const pack = PACK_BY_ID.get(id);
+    let text = '';
+    let exact = true;
+    if (entry.overrides && Object.prototype.hasOwnProperty.call(entry.overrides, id)) {
+      text = entry.overrides[id];
+    } else if (entry.p) {
+      const res = TRANSLIT_ENGINE.transliterate(entry.p, sc, { ...(opts || {}), sourceLang: LANG.id });
+      text = res.text;
+      exact = res.exact;
+    } else {
+      continue;
+    }
+    if (!text) continue;
+    out.push({
+      id,
+      text,
+      exact,
+      dir: sc.dir || 'ltr',
+      font: sc.font || '',
+      lang: (pack && pack.htmlLang) || '',
+    });
+  }
+  return out;
+}
+function translitPlain(entry, opts) {
+  return translitParts(entry, opts).map((p) => p.text).join(' · ');
+}
+const VOICED_NOTE_HTML = '<strong>Orthographic</strong> = matches written spelling · <strong>Voiced</strong> = spoken with vocal-cord buzz (e.g. <em>k/ṭ/t/p</em> → <em>g/ḍ/d/b</em>)';
+function translitPartsHtml(parts) {
+  return parts
+    .map((p) => {
+      const style = p.font ? ` style="font-family:${escHtml(p.font)}"` : '';
+      const lang = p.lang ? ` lang="${escHtml(p.lang)}"` : '';
+      const title = p.exact ? '' : ' title="Closest sound in this script"';
+      return `<span class="tl-item" dir="${escHtml(p.dir)}"${lang}${style}${title}>${escHtml(p.text)}</span>`;
+    })
+    .join('<span class="tl-sep"> · </span>');
+}
+function translitHtml(entry, opts) {
+  return translitPartsHtml(translitParts(entry, opts));
+}
+function translitVoicedParts(entry, opts) {
+  if (!entry || !entry.pv) return [];
+  const ids = activeBridgeIds();
+  const out = [];
+  for (const id of ids) {
+    const sc = TRANSLIT_SCRIPTS[id];
+    if (!sc) continue;
+    const pack = PACK_BY_ID.get(id);
+    const res = TRANSLIT_ENGINE.transliterate(entry.pv, sc, { ...(opts || {}), sourceLang: LANG.id });
+    if (!res.text) continue;
+    out.push({
+      id,
+      text: res.text,
+      exact: res.exact,
+      dir: sc.dir || 'ltr',
+      font: sc.font || '',
+      lang: (pack && pack.htmlLang) || '',
+    });
+  }
+  return out;
+}
+function computeVoicedInfo(entry, opts) {
+  if (!entry || !entry.pv) {
+    return { bridgeDiff: false, bridgeVoicedHtml: '', bridgeVoicedPlain: '', romanDiff: false, romanOrtho: '', romanVoiced: '' };
+  }
+  const orthoParts = translitParts(entry, opts);
+  const voicedParts = translitVoicedParts(entry, opts);
+  let bridgeDiff = false;
+  if (voicedParts.length) {
+    if (voicedParts.length !== orthoParts.length) {
+      bridgeDiff = true;
+    } else {
+      const orthoMap = new Map(orthoParts.map((p) => [p.id, p.text]));
+      bridgeDiff = voicedParts.some((p) => orthoMap.get(p.id) !== p.text);
+    }
+  }
+  let romanDiff = false;
+  let romanOrtho = '';
+  let romanVoiced = '';
+  const enSc = TRANSLIT_SCRIPTS.english;
+  if (LANG.id !== 'english' && enSc && entry.p) {
+    const rO = (entry.overrides && Object.prototype.hasOwnProperty.call(entry.overrides, 'english'))
+      ? entry.overrides.english
+      : TRANSLIT_ENGINE.transliterate(entry.p, enSc, { ...(opts || {}), sourceLang: LANG.id }).text;
+    const rV = TRANSLIT_ENGINE.transliterate(entry.pv, enSc, { ...(opts || {}), sourceLang: LANG.id }).text;
+    if (rO && rV && rO !== rV) {
+      romanDiff = true;
+      romanOrtho = rO;
+      romanVoiced = rV;
+    }
+  }
+  return {
+    bridgeDiff,
+    bridgeVoicedHtml: bridgeDiff ? translitPartsHtml(voicedParts) : '',
+    bridgeVoicedPlain: bridgeDiff ? voicedParts.map((p) => p.text).join(' · ') : '',
+    romanDiff,
+    romanOrtho,
+    romanVoiced,
+  };
+}
+function voicedPairHtml(orthoHtml, voicedHtml) {
+  return `<span class="v-pair">`
+    + `<span class="v-row"><span class="v-lbl">Orthographic</span><span class="v-val">${orthoHtml}</span></span>`
+    + `<span class="v-row"><span class="v-lbl">Voiced</span><span class="v-val v-voiced">${voicedHtml}</span></span>`
+    + `</span>`;
+}
+function quizVoicedBlock(entry) {
+  const v = entry && entry.voiced;
+  if (!v) return '';
+  const showBr = hasBridge() && v.bridgeDiff;
+  const showRm = v.romanDiff && !activeBridgeIds().includes('english');
+  if (!showBr && !showRm) return '';
+  const orthoParts = [];
+  const voicedParts = [];
+  if (showRm) {
+    orthoParts.push(escHtml(v.romanOrtho));
+    voicedParts.push(escHtml(v.romanVoiced));
+  }
+  if (showBr) {
+    orthoParts.push(`<span class="bridge">${entry.bridgeHtml}</span>`);
+    voicedParts.push(`<span class="bridge">${v.bridgeVoicedHtml}</span>`);
+  }
+  return `<div class="v-feedback">${voicedPairHtml(orthoParts.join(' · '), voicedParts.join(' · '))}`
+    + `<div class="v-note">${VOICED_NOTE_HTML}</div></div>`;
+}
+function ruleBridgeVisible() {
+  const active = new Set(activeBridgeIds());
+  return DEFAULT_TRANSLIT_IDS.some((id) => active.has(id));
+}
 
 const ITEMS = CONTENT.letters.map((letter, idx) => ({
   idx,
   ch: letter.ch,
+  p: letter.p || '',
+  pv: letter.pv || '',
+  overrides: letter.overrides || null,
   category: letter.category,
   subgroup: letter.subgroup,
   group: letter.group,
   sound: letter.sound,
-  bridge: BRIDGE ? bridgeDisplay(letter.bridge || '') : '',
+  bridge: '', // filled in by refreshBridgeData()
+  bridgeHtml: '',
+  voiced: null,
   ipa: letter.ipa || '',
   tip: letter.tip || '',
   lookAlikeIdx: [], // filled in below, once every letter has an index
@@ -170,18 +335,43 @@ const WORDS = (CONTENT.words || []).map((w) => {
   if (categoryIdx < 0) warnContent(`unknown word category "${w.category}" for "${w.text}"`);
   return {
     text: w.text,
+    p: w.p || '',
+    pv: w.pv || '',
+    overrides: w.overrides || null,
     sound: w.sound,
-    bridge: BRIDGE ? (w.bridge || '') : '',
+    bridge: '', // filled in by refreshBridgeData()
+    bridgeHtml: '',
+    voiced: null,
     meaning: w.meaning,
     category: w.category,
     categoryIdx,
     syllables,
     note: w.note || '',
     // Everything the Words search matches against, separated by a character nobody types
-    searchText: [w.text, w.meaning.toLowerCase(), ...searchForms(w.sound), (w.bridge || '').toLowerCase()].join('\0'),
+    searchText: '',
     letterIdx: [], // letters needed to read the word (filled in by the learning-path section)
   };
 });
+
+function refreshBridgeData() {
+  syncTextVars();
+  for (const it of ITEMS) {
+    const opts = isCombining(it) ? { form: 'matra', combiningPrefix: '\u25CC' } : null;
+    it.bridge = translitPlain(it, opts);
+    it.bridgeHtml = translitHtml(it, opts);
+    it.voiced = computeVoicedInfo(it, opts);
+  }
+  for (const w of WORDS) {
+    w.bridge = translitPlain(w);
+    w.bridgeHtml = translitHtml(w);
+    w.voiced = computeVoicedInfo(w);
+    const extraVoiced = [
+      w.voiced.bridgeVoicedPlain ? w.voiced.bridgeVoicedPlain.toLowerCase() : '',
+      ...(w.voiced.romanVoiced ? searchForms(w.voiced.romanVoiced) : []),
+    ].filter(Boolean);
+    w.searchText = [w.text, w.meaning.toLowerCase(), ...searchForms(w.sound), w.bridge.toLowerCase(), ...extraVoiced].join('\0');
+  }
+}
 
 const RULES = (CONTENT.rules || []).map((r) => ({
   title: r.title,
@@ -213,7 +403,7 @@ const QUIZ_POOL_SETS = { nm: new Set(QUIZ_POOLS.nm) };
 // --- Page set-up from the language pack (runs once, before event handlers are attached) ----------
 // Fills every element marked data-text / data-text-placeholder / data-text-aria in index.html,
 // builds controls whose options depend on the pack, and hides features the pack doesn't use.
-function buildLanguageUi() {
+function syncBridgeTexts() {
   const vars = {
     wordCount: WORDS.length,
     ruleCount: RULES.length,
@@ -221,7 +411,6 @@ function buildLanguageUi() {
     baseNoun: (SYLLABLE_TABLE && SYLLABLE_TABLE.baseNoun) || 'letter',
   };
   vars.rulesPart = RULES.length ? t('wordsRulesPart', vars) : '';
-  document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `v${APP_VERSION}`; });
   document.querySelectorAll('[data-text]').forEach((el) => { el.textContent = t(el.dataset.text, vars); });
   document.querySelectorAll('[data-text-placeholder]').forEach((el) => {
     el.placeholder = t(el.dataset.textPlaceholder, vars);
@@ -229,22 +418,29 @@ function buildLanguageUi() {
   document.querySelectorAll('[data-text-aria]').forEach((el) => {
     el.setAttribute('aria-label', t(el.dataset.textAria, vars));
   });
+  const on = hasBridge();
+  document.body.classList.toggle('no-bridge', !on);
+  $('mode-bridge').hidden = !on;
+  if (!on && qMode === 'bridge') setQuizMode('g2s');
+}
+
+function buildLanguageUi() {
+  refreshBridgeData();
+  document.querySelectorAll('[data-version]').forEach((el) => { el.textContent = `v${APP_VERSION}`; });
   // Project name in the header; the language's own app name appears in the language menu
   document.title = `${LANG.appName ? `${LANG.appName} · ` : ''}${LANG.name} — ${PROJECT_NAME}`;
   $('brand-name').textContent = PROJECT_NAME;
   $('brand-long').textContent = ` — ${PROJECT_TAGLINE}`;
   document.querySelectorAll('.target').forEach((el) => el.setAttribute('lang', LANG.htmlLang || ''));
-  if (BRIDGE && BRIDGE.htmlLang) document.querySelectorAll('.bridge').forEach((el) => el.setAttribute('lang', BRIDGE.htmlLang));
 
   // Optional features
-  document.body.classList.toggle('no-bridge', !BRIDGE);
   $('syllable-card').hidden = !SYLLABLE_TABLE || syllableBaseIdxOrNull() === null;
   if (SYLLABLE_TABLE) $('syllable-table-title').textContent = SYLLABLE_TABLE.title || 'Syllable table';
   $('subtab-vocab').textContent = `Vocabulary (${WORDS.length})`;
   $('subtab-rules').textContent = `Reading Rules (${RULES.length})`;
   $('subtab-rules').hidden = !RULES.length;
   $('mode-signs').hidden = !QUIZ_POOLS.signs.length;
-  $('mode-bridge').hidden = !BRIDGE;
+  syncBridgeTexts();
 
   // Trace filters: All · Current stage · one per category that has letters · Due for review
   const usedCats = (LANG.categories || []).filter((c) => ITEMS.some((x) => x.category === c.id));
@@ -1146,6 +1342,23 @@ const srsCardEl = $('srs-card'), srsEmptyEl = $('srs-empty');
 const srsRevealWrap = $('srs-reveal-wrap'), srsAnswerEl = $('srs-answer');
 const ivEls = [null, $('iv-1'), $('iv-2'), $('iv-3'), $('iv-4')];
 
+function updateReviewTranslit(it) {
+  const srsVoiced = it.voiced;
+  const showRm = !!(srsVoiced && srsVoiced.romanDiff && !activeBridgeIds().includes('english'));
+  $('srs-tr').innerHTML = showRm
+    ? voicedPairHtml(escHtml(srsVoiced.romanOrtho), escHtml(srsVoiced.romanVoiced))
+    : escHtml(it.sound);
+  $('srs-bridge').innerHTML = srsVoiced && srsVoiced.bridgeDiff
+    ? voicedPairHtml(it.bridgeHtml, srsVoiced.bridgeVoicedHtml)
+    : it.bridgeHtml;
+  const srsVNote = $('srs-voiced-note');
+  if (srsVNote) {
+    const showVNote = !!(srsVoiced && (showRm || (hasBridge() && srsVoiced.bridgeDiff)));
+    srsVNote.innerHTML = showVNote ? VOICED_NOTE_HTML : '';
+    srsVNote.hidden = !showVNote;
+  }
+}
+
 function renderReview() {
   const inSession = session && session.step === 0;
   const queue = inSession ? session.queue : getDueQueue().queue;
@@ -1182,8 +1395,7 @@ function renderReview() {
     : 'Say the sound aloud, then tap Show answer to check.';
   $('srs-hint').textContent = hint + (isSign ? ' The dotted circle ◌ marks where the consonant goes.' : '');
   $('srs-glyph').textContent = displayGlyph(it.ch);
-  $('srs-tr').textContent = it.sound;
-  $('srs-bridge').textContent = it.bridge;
+  updateReviewTranslit(it);
   $('srs-ipa').textContent = it.ipa;
   $('srs-tip').textContent = it.tip;
   const ex = $('srs-example');
@@ -1813,9 +2025,23 @@ function updateTraceMeta() {
   const box = state.cards[traceIdx] ? state.cards[traceIdx].box : 1;
   const hidden = traceMode === 'memory' && !memReveal;
   $('tr-big').textContent = hidden ? '?' : displayGlyph(it.ch);
-  $('tr-sound').innerHTML =
-    `${escHtml(it.sound)} <span class="mono" style="color:var(--muted);font-size:14px;font-weight:500">${escHtml(it.ipa)}</span>`;
-  $('tr-bridge').textContent = BRIDGE ? t('bridgeInline') + it.bridge : '';
+  const trVoiced = it.voiced;
+  const showTrRm = !!(trVoiced && trVoiced.romanDiff && !activeBridgeIds().includes('english'));
+  const ipaSpan = ` <span class="mono" style="color:var(--muted);font-size:14px;font-weight:500">${escHtml(it.ipa)}</span>`;
+  $('tr-sound').innerHTML = showTrRm
+    ? voicedPairHtml(escHtml(trVoiced.romanOrtho), escHtml(trVoiced.romanVoiced)) + ipaSpan
+    : `${escHtml(it.sound)}${ipaSpan}`;
+  $('tr-bridge').innerHTML = hasBridge()
+    ? (trVoiced && trVoiced.bridgeDiff
+      ? `${escHtml(t('bridgeInline'))}${voicedPairHtml(it.bridgeHtml, trVoiced.bridgeVoicedHtml)}`
+      : `${escHtml(t('bridgeInline'))}${it.bridgeHtml}`)
+    : '';
+  const trVNote = $('tr-voiced-note');
+  if (trVNote) {
+    const showTrVNote = !!(trVoiced && (showTrRm || (hasBridge() && trVoiced.bridgeDiff)));
+    trVNote.innerHTML = showTrVNote ? VOICED_NOTE_HTML : '';
+    trVNote.hidden = !showTrVNote;
+  }
   $('tr-cat-tag').textContent = it.subgroup;
   $('tr-tip').textContent = hidden ? 'The letter is hidden — write it from the sound, then check.' : it.tip;
   if (traceMode === 'memory') {
@@ -1868,7 +2094,7 @@ function renderTracePicker(forceRebuild = false) {
         + `${doneDot}<span class="tile-tr">${firstSound}</span><small>${kind}</small></button>`;
     }
     const doneDot = bestTrace(it.idx) >= GOOD_SCORE ? '<i class="done-dot"></i>' : '';
-    const tileTitle = BRIDGE ? `${escHtml(it.sound)} (${escHtml(it.bridge)})` : escHtml(it.sound);
+    const tileTitle = hasBridge() && it.bridge ? `${escHtml(it.sound)} (${escHtml(it.bridge)})` : escHtml(it.sound);
     return `<button class="g-tile${active}" data-gi="${it.idx}" title="${tileTitle}">`
       + `${doneDot}<span>${escHtml(displayGlyph(it.ch))}</span><small>${firstSound}</small></button>`;
   }).join('');
@@ -2075,14 +2301,25 @@ let activeMatrixBtn = null;
 function renderSyllableTable() {
   if (!SYLLABLE_TABLE || syllableBaseIdx < 0) return;
   const it = ITEMS[syllableBaseIdx];
-  $('syllable-base-label').textContent = BRIDGE ? `${it.ch} (${it.bridge})` : it.ch;
+  const baseLabel = $('syllable-base-label');
+  baseLabel.innerHTML = hasBridge() && it.bridgeHtml
+    ? `${escHtml(it.ch)} (<span class="bridge">${it.bridgeHtml}</span>)`
+    : escHtml(it.ch);
   const inherent = LANG.inherentVowel || '';
   const baseTr = inherent && it.sound.endsWith(inherent) ? it.sound.slice(0, -inherent.length) : it.sound;
-  const baseBridge = it.bridge.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const baseTokens = it.p ? it.p.trim().split(/\s+/) : [];
+  if (baseTokens.length > 1 && baseTokens[baseTokens.length - 1] === 'a') baseTokens.pop();
+  const baseStem = baseTokens.join(' ');
+  const showBr = hasBridge();
   $('syllable-grid').innerHTML = SYLLABLE_TABLE.signs.map((row) => {
     const noteHtml = row.note ? ` <span style="font-size:9.5px;opacity:0.85">${escHtml(row.note)}</span>` : '';
     const sound = row.removesVowel ? baseTr + ' (∅)' : baseTr + row.sound;
-    const bridgeHtml = BRIDGE ? `<span class="bridge">${escHtml(baseBridge + (row.bridge || ''))}${noteHtml}</span>` : '';
+    let bridgeHtml = '';
+    if (showBr) {
+      const sylP = row.p && baseStem ? `${baseStem} ${row.p}` : '';
+      const rendered = sylP ? translitHtml({ p: sylP }) : '';
+      bridgeHtml = `<span class="bridge">${rendered}${noteHtml}</span>`;
+    }
     return `<div class="syllable-cell"><span class="target">${escHtml(it.ch + row.sign)}</span><span class="tr">${escHtml(sound)}</span>`
       + `${bridgeHtml}</div>`;
   }).join('');
@@ -2096,9 +2333,10 @@ function renderMatrix() {
     sec.title,
     ITEMS.filter((x) => (sec.category ? x.category === sec.category : x.group === sec.group)),
   ]);
+  const showBr = hasBridge();
   const cellHtml = (x) => `<button class="m-cell${x.idx === syllableBaseIdx ? ' active' : ''}" data-mi="${x.idx}">`
     + `<span class="m-glyph">${escHtml(displayGlyph(x.ch))}</span><span class="m-tr">${escHtml(x.sound)}</span>`
-    + (BRIDGE ? `<span class="m-bridge">${escHtml(x.bridge)}</span>` : '') + '</button>';
+    + (showBr ? `<span class="m-bridge">${x.bridgeHtml}</span>` : '') + '</button>';
   $('matrix-sections').innerHTML = groups.map(([title, list]) => `
     <div class="matrix-group">
       <h3>${escHtml(title)}</h3>
@@ -2116,12 +2354,32 @@ let wordCards = [];
 const wordsGridEl = $('words-grid');
 const wordCountEl = $('word-count');
 const wordSearchEl = $('word-search');
+const voicedLegendEl = $('voiced-legend');
+
+function updateVoicedLegend() {
+  if (!wordsBuilt || !voicedLegendEl) return;
+  const showBr = state.prefs.showBridge && hasBridge();
+  const showTr = state.prefs.showTransliteration;
+  let any = false;
+  if (showBr || showTr) {
+    for (let i = 0; i < wordCards.length; i++) {
+      const c = wordCards[i];
+      if (!c.el.hidden && ((showBr && c.bridgeDiff) || (showTr && c.romanDiff))) {
+        any = true;
+        break;
+      }
+    }
+  }
+  if (any && !voicedLegendEl.innerHTML) voicedLegendEl.innerHTML = VOICED_NOTE_HTML;
+  voicedLegendEl.hidden = !any;
+}
 
 function syncWordToggles() {
   $('toggle-bridge').checked = state.prefs.showBridge;
   $('toggle-tr').checked = state.prefs.showTransliteration;
   wordsGridEl.classList.toggle('hide-bridge', !state.prefs.showBridge);
   wordsGridEl.classList.toggle('hide-tr', !state.prefs.showTransliteration);
+  updateVoicedLegend();
 }
 
 const RULE_BRIDGE_STYLE = 'color:var(--accent);font-size:12.5px;font-weight:600';
@@ -2134,24 +2392,37 @@ const syllableChipHtml = (p) =>
 function renderWordsAndRules() {
   if (!wordsBuilt) {
     const catHost = $('word-cats');
-    catHost.innerHTML = `<button class="pill active" data-wc="-1">All</button>` +
-      WORD_CATEGORIES.map((c, i) => `<button class="pill" data-wc="${i}">${escHtml(c)}</button>`).join('');
+    catHost.innerHTML = `<button class="pill${wordCatIdx < 0 ? ' active' : ''}" data-wc="-1">All</button>` +
+      WORD_CATEGORIES.map((c, i) => `<button class="pill${wordCatIdx === i ? ' active' : ''}" data-wc="${i}">${escHtml(c)}</button>`).join('');
 
+    const showRuleBridge = ruleBridgeVisible();
     $('rules-grid').innerHTML = RULES.map((r) => `
       <div class="card rule-card">
         <h3><span>${escHtml(r.title)}</span>`
-        + (BRIDGE ? `<span class="bridge" style="${RULE_BRIDGE_STYLE}">${escHtml(r.bridge)}</span>` : '') + `</h3>
+        + (showRuleBridge && r.bridge ? `<span class="bridge" style="${RULE_BRIDGE_STYLE}">${escHtml(r.bridge)}</span>` : '') + `</h3>
         <p>${escHtml(r.body)}</p>
         <div class="rule-ex-row">${r.examples.map(ruleExampleHtml).join('')}</div>
       </div>`).join('');
 
-    wordsGridEl.innerHTML = WORDS.map((w) => `
+    const enInBridge = activeBridgeIds().includes('english');
+    wordsGridEl.innerHTML = WORDS.map((w) => {
+      let trHtml = escHtml(w.sound);
+      if (w.voiced && w.voiced.romanDiff) {
+        const pairHtml = voicedPairHtml(escHtml(w.voiced.romanOrtho), escHtml(w.voiced.romanVoiced));
+        trHtml = enInBridge
+          ? `<span class="tr-plain">${escHtml(w.sound)}</span><span class="tr-pair">${pairHtml}</span>`
+          : pairHtml;
+      }
+      const brHtml = w.voiced && w.voiced.bridgeDiff
+        ? voicedPairHtml(w.bridgeHtml, w.voiced.bridgeVoicedHtml)
+        : w.bridgeHtml;
+      return `
       <div class="card word-card">
         <div class="word-top">
           <div>
             <div class="word-text">${escHtml(w.text)}</div>
-            <div class="word-tr">${escHtml(w.sound)}</div>
-            <div class="word-bridge">${escHtml(w.bridge)}</div>
+            <div class="word-tr">${trHtml}</div>
+            <div class="word-bridge">${brHtml}</div>
           </div>
           <div style="text-align:right">
             <div class="word-en">${escHtml(w.meaning)}</div>
@@ -2161,10 +2432,17 @@ function renderWordsAndRules() {
         </div>
         <div class="chips">${w.syllables.map(syllableChipHtml).join('')}</div>
         <div class="word-note">${escHtml(w.note)}</div>
-      </div>`).join('');
+      </div>`;
+    }).join('');
 
     const els = wordsGridEl.children;
-    wordCards = WORDS.map((w, i) => ({ el: els[i], categoryIdx: w.categoryIdx, searchText: w.searchText }));
+    wordCards = WORDS.map((w, i) => ({
+      el: els[i],
+      categoryIdx: w.categoryIdx,
+      searchText: w.searchText,
+      bridgeDiff: !!(w.voiced && w.voiced.bridgeDiff),
+      romanDiff: !!(w.voiced && w.voiced.romanDiff),
+    }));
     wordsBuilt = true;
   }
   WORDS.forEach((w, i) => wordCards[i].el.classList.toggle('can-read', canRead(w)));
@@ -2186,6 +2464,7 @@ function filterWordList() {
     if (ok) shown++;
   }
   wordCountEl.textContent = `Showing ${shown} of ${WORDS.length} words · you can read ${readableWords().length}`;
+  updateVoicedLegend();
 }
 
 // --- QUIZ ----------------------------------------------------------------------------------------
@@ -2229,27 +2508,29 @@ function shuffle(arr) {
   }
   return arr;
 }
-// What makes an answer "the same": letters by sound, words by meaning or spelling. Options that
-// match the right answer are never offered as wrong ones (e.g. English c and k, or A and a).
-function answerKeys(idx, isWord) {
+// What makes an answer "the same": letters by sound (plus rendered bridge text in bridge mode),
+// words by meaning or spelling. Options that match the right answer are never offered as wrong ones.
+function answerKeys(idx, isWord, mode) {
   if (isWord) return [WORDS[idx].meaning.trim().toLowerCase(), WORDS[idx].text];
-  return [ITEMS[idx].sound.trim().toLowerCase()];
+  const keys = [ITEMS[idx].sound.trim().toLowerCase()];
+  if (mode === 'bridge' && ITEMS[idx].bridge) keys.push(`b:${ITEMS[idx].bridge.trim().toLowerCase()}`);
+  return keys;
 }
-function sameAnswer(a, b, isWord) {
-  const ka = answerKeys(a, isWord);
-  return answerKeys(b, isWord).some((k) => ka.includes(k));
+function sameAnswer(a, b, isWord, mode) {
+  const ka = answerKeys(a, isWord, mode);
+  return answerKeys(b, isWord, mode).some((k) => ka.includes(k));
 }
 
-function getDistractors(targetIdx, pool, poolSet, useLookAlike, isWord = false) {
+function getDistractors(targetIdx, pool, poolSet, useLookAlike, isWord = false, mode = '') {
   const chosen = [];
   const used = new Set([targetIdx]);
   // Mark every option that would also be a right answer as already used
   for (let i = 0; i < pool.length; i++) {
-    if (pool[i] !== targetIdx && sameAnswer(targetIdx, pool[i], isWord)) used.add(pool[i]);
+    if (pool[i] !== targetIdx && sameAnswer(targetIdx, pool[i], isWord, mode)) used.add(pool[i]);
   }
   // Adds a wrong option unless it repeats one already chosen (e.g. l and L sound the same)
   function take(cand) {
-    if (used.has(cand) || chosen.some((c) => sameAnswer(c, cand, isWord))) return;
+    if (used.has(cand) || chosen.some((c) => sameAnswer(c, cand, isWord, mode))) return;
     chosen.push(cand);
     used.add(cand);
   }
@@ -2308,17 +2589,123 @@ function startQuiz(opts) {
   nextQuizQ();
 }
 
+function renderQuizQuestion() {
+  const curIdx = qState.curIdx;
+  const opts = qState.opts;
+  const instr = $('qz-instr');
+  const prompt = $('qz-prompt');
+  const optHost = $('qz-options');
+
+  // Small HTML builders shared by the question types below
+  const showBr = hasBridge();
+  const caption = (text, extra = '') =>
+    `<div style="font-size:12px;color:var(--muted)${extra}">${escHtml(text)}</div>`;
+  const devLine = (html) =>
+    (showBr && html ? `<div class="bridge" style="color:var(--accent);font-size:18px;margin-top:4px">${html}</div>` : '');
+  const optionsHtml = (inner) => opts
+    .map((j, i) => `<button class="opt-btn" data-oi="${i}">${inner(j)}</button>`)
+    .join('');
+
+  if (qState.mode === 'g2s' || qState.mode === 'signs') {
+    const it = ITEMS[curIdx];
+    instr.textContent = t(showBr ? 'instrLetterToSound' : 'instrLetterToSoundNoBridge');
+    prompt.innerHTML = `<div class="quiz-big-glyph">${escHtml(displayGlyph(it.ch))}</div>${caption(it.subgroup)}`;
+    optHost.innerHTML = optionsHtml((j) => (
+      `<span class="opt-main">${escHtml(ITEMS[j].sound)}</span>`
+      + (showBr ? `<span class="opt-sub bridge">${ITEMS[j].bridgeHtml}</span>` : '')
+    ));
+  } else if (qState.mode === 's2g') {
+    const it = ITEMS[curIdx];
+    instr.textContent = t('instrSoundToLetter');
+    prompt.innerHTML = `<div class="quiz-big-text">${escHtml(it.sound)}</div>${devLine(it.bridgeHtml)}`;
+    optHost.innerHTML = optionsHtml((j) => `<span class="target">${escHtml(ITEMS[j].ch)}</span>`);
+  } else if (qState.mode === 'bridge') {
+    const it = ITEMS[curIdx];
+    instr.textContent = t('instrBridge');
+    prompt.innerHTML = `<div class="quiz-big-text bridge">${it.bridgeHtml}</div>`
+      + `<div style="font-size:13px;color:var(--muted);margin-top:4px">${escHtml(it.subgroup)}</div>`;
+    optHost.innerHTML = optionsHtml((j) => `<span class="target">${escHtml(ITEMS[j].ch)}</span>`);
+  } else if (qState.mode === 'look') {
+    const it = ITEMS[curIdx];
+    instr.textContent = 'Which one is this sound? Look closely — the options are look-alikes';
+    prompt.innerHTML = `<div class="quiz-big-text">${escHtml(it.sound)}</div>${devLine(it.bridgeHtml)}`
+      + caption(it.subgroup, ';margin-top:2px');
+    optHost.innerHTML = optionsHtml((j) => `<span class="target">${escHtml(displayGlyph(ITEMS[j].ch))}</span>`);
+  } else if (qState.mode === 'type') {
+    const it = ITEMS[curIdx];
+    instr.textContent = 'Type how this letter sounds';
+    prompt.innerHTML = `<div class="quiz-big-glyph">${escHtml(displayGlyph(it.ch))}</div>${caption(it.subgroup)}`;
+    optHost.innerHTML = '';
+    if (!qState.answered) {
+      const inp = $('qz-type-input');
+      inp.value = '';
+      inp.disabled = false;
+      $('qz-type-check').disabled = false;
+      $('qz-type-giveup').disabled = false;
+      if (window.matchMedia('(pointer:fine)').matches) inp.focus();
+    }
+  } else if (qState.mode === 'w2m') {
+    const w = WORDS[curIdx];
+    instr.textContent = t('instrMeaningToWord');
+    prompt.innerHTML = `<div class="quiz-big-text">${escHtml(w.meaning)}</div>${caption(w.category, ';margin-top:4px')}`;
+    optHost.innerHTML = optionsHtml((j) => `<span class="target" style="font-size:30px">${escHtml(WORDS[j].text)}</span>`);
+  } else {
+    const w = WORDS[curIdx];
+    instr.textContent = t('instrWordToMeaning');
+    prompt.innerHTML = `<div class="quiz-big-glyph" style="font-size:clamp(42px,10vw,64px)">${escHtml(w.text)}</div>`;
+    optHost.innerHTML = optionsHtml((j) => (
+      `<span class="opt-main">${escHtml(WORDS[j].meaning)}</span>`
+      + `<span class="opt-sub">${escHtml(WORDS[j].sound)}`
+      + (showBr && WORDS[j].bridgeHtml ? ` · <span class="bridge">${WORDS[j].bridgeHtml}</span>` : '') + '</span>'
+    ));
+  }
+}
+
+function renderQuizFeedback(ok, chosen, typed) {
+  const isWord = qState.isWord;
+  const cur = qState.curIdx;
+  const fb = $('qz-feedback');
+  const showBr = hasBridge();
+  if (isWord) {
+    const w = WORDS[cur];
+    fb.innerHTML = `<strong>${ok ? 'Correct!' : 'Not quite.'}</strong> `
+      + `<span class="target" style="font-size:17px">${escHtml(w.text)}</span> = <strong>${escHtml(w.meaning)}</strong> `
+      + `(${escHtml(w.sound)}${showBr && w.bridgeHtml ? `, <span class="bridge">${w.bridgeHtml}</span>` : ''}). ${escHtml(w.note)}`
+      + quizVoicedBlock(w);
+  } else if (qState.mode === 'look') {
+    const it = ITEMS[cur];
+    // Side-by-side comparison of every option, marking the right one (and the wrong pick)
+    const cells = qState.opts.map((j) => {
+      const mark = (j === cur ? ' is-correct' : '') + (j === chosen && !ok ? ' is-wrong' : '');
+      return `<div class="cmp${mark}"><span class="target">${escHtml(displayGlyph(ITEMS[j].ch))}</span>`
+        + `<b>${escHtml(ITEMS[j].sound)}</b>${showBr ? `<small class="bridge">${ITEMS[j].bridgeHtml}</small>` : ''}</div>`;
+    }).join('');
+    fb.innerHTML = `<div class="compare-row">${cells}</div>`
+      + `<strong>${ok ? 'Correct!' : 'Added back to Box 1.'}</strong> ${escHtml(it.tip)}`
+      + quizVoicedBlock(it);
+  } else {
+    const it = ITEMS[cur];
+    const said = typed !== null && typed !== undefined ? (typed ? ` You typed “${escHtml(typed)}”.` : '') : '';
+    fb.innerHTML = `<strong>${ok ? 'Correct!' : 'Added back to Box 1.'}</strong> `
+      + `<span class="target" style="font-size:17px">${escHtml(displayGlyph(it.ch))}</span> = <strong>${escHtml(it.sound)}</strong> `
+      + (showBr && it.bridgeHtml ? `(<span class="bridge">${it.bridgeHtml}</span>).` : '.') + `${said} ${escHtml(it.tip)}`
+      + quizVoicedBlock(it);
+  }
+  fb.classList.add('show');
+}
+
 function nextQuizQ() {
   if (qState.total > 0 && qState.idx >= qState.total) { finishQuiz(); return; }
   if (qState.idx >= qState.deck.length) qState.deck.push(...shuffle(qState.pool.slice()));
   const curIdx = qState.deck[qState.idx];
   qState.curIdx = curIdx;
   qState.answered = false;
+  qState.lastOutcome = null;
 
   let opts;
   if (qState.mode === 'look') opts = lookOptions(curIdx);
   else if (qState.mode === 'type') opts = [];
-  else opts = getDistractors(curIdx, qState.pool, qState.poolSet, state.prefs.lookAlikeOptions && !qState.isWord, qState.isWord);
+  else opts = getDistractors(curIdx, qState.pool, qState.poolSet, state.prefs.lookAlikeOptions && !qState.isWord, qState.isWord, qState.mode);
   qState.opts = opts;
   const typeForm = $('qz-type-form');
   typeForm.hidden = qState.mode !== 'type';
@@ -2334,69 +2721,7 @@ function nextQuizQ() {
   $('qz-feedback').classList.remove('show');
   $('qz-next-btn').style.display = 'none';
 
-  const instr = $('qz-instr');
-  const prompt = $('qz-prompt');
-  const optHost = $('qz-options');
-
-  // Small HTML builders shared by the question types below
-  const caption = (text, extra = '') =>
-    `<div style="font-size:12px;color:var(--muted)${extra}">${escHtml(text)}</div>`;
-  const devLine = (text) =>
-    (BRIDGE ? `<div class="bridge" style="color:var(--accent);font-size:18px;margin-top:4px">${escHtml(text)}</div>` : '');
-  const optionsHtml = (inner) => opts
-    .map((j, i) => `<button class="opt-btn" data-oi="${i}">${inner(j)}</button>`)
-    .join('');
-
-  if (qState.mode === 'g2s' || qState.mode === 'signs') {
-    const it = ITEMS[curIdx];
-    instr.textContent = t(BRIDGE ? 'instrLetterToSound' : 'instrLetterToSoundNoBridge');
-    prompt.innerHTML = `<div class="quiz-big-glyph">${escHtml(displayGlyph(it.ch))}</div>${caption(it.subgroup)}`;
-    optHost.innerHTML = optionsHtml((j) => (
-      `<span class="opt-main">${escHtml(ITEMS[j].sound)}</span><span class="opt-sub bridge">${escHtml(ITEMS[j].bridge)}</span>`
-    ));
-  } else if (qState.mode === 's2g') {
-    const it = ITEMS[curIdx];
-    instr.textContent = t('instrSoundToLetter');
-    prompt.innerHTML = `<div class="quiz-big-text">${escHtml(it.sound)}</div>${devLine(it.bridge)}`;
-    optHost.innerHTML = optionsHtml((j) => `<span class="target">${escHtml(ITEMS[j].ch)}</span>`);
-  } else if (qState.mode === 'bridge') {
-    const it = ITEMS[curIdx];
-    instr.textContent = t('instrBridge');
-    prompt.innerHTML = `<div class="quiz-big-text bridge">${escHtml(it.bridge)}</div>`
-      + `<div style="font-size:13px;color:var(--muted);margin-top:4px">${escHtml(it.subgroup)}</div>`;
-    optHost.innerHTML = optionsHtml((j) => `<span class="target">${escHtml(ITEMS[j].ch)}</span>`);
-  } else if (qState.mode === 'look') {
-    const it = ITEMS[curIdx];
-    instr.textContent = 'Which one is this sound? Look closely — the options are look-alikes';
-    prompt.innerHTML = `<div class="quiz-big-text">${escHtml(it.sound)}</div>${devLine(it.bridge)}`
-      + caption(it.subgroup, ';margin-top:2px');
-    optHost.innerHTML = optionsHtml((j) => `<span class="target">${escHtml(displayGlyph(ITEMS[j].ch))}</span>`);
-  } else if (qState.mode === 'type') {
-    const it = ITEMS[curIdx];
-    instr.textContent = 'Type how this letter sounds';
-    prompt.innerHTML = `<div class="quiz-big-glyph">${escHtml(displayGlyph(it.ch))}</div>${caption(it.subgroup)}`;
-    optHost.innerHTML = '';
-    const inp = $('qz-type-input');
-    inp.value = '';
-    inp.disabled = false;
-    $('qz-type-check').disabled = false;
-    $('qz-type-giveup').disabled = false;
-    if (window.matchMedia('(pointer:fine)').matches) inp.focus();
-  } else if (qState.mode === 'w2m') {
-    const w = WORDS[curIdx];
-    instr.textContent = t('instrMeaningToWord');
-    prompt.innerHTML = `<div class="quiz-big-text">${escHtml(w.meaning)}</div>${caption(w.category, ';margin-top:4px')}`;
-    optHost.innerHTML = optionsHtml((j) => `<span class="target" style="font-size:30px">${escHtml(WORDS[j].text)}</span>`);
-  } else {
-    const w = WORDS[curIdx];
-    instr.textContent = t('instrWordToMeaning');
-    prompt.innerHTML = `<div class="quiz-big-glyph" style="font-size:clamp(42px,10vw,64px)">${escHtml(w.text)}</div>`;
-    optHost.innerHTML = optionsHtml((j) => (
-      `<span class="opt-main">${escHtml(WORDS[j].meaning)}</span>`
-      + `<span class="opt-sub">${escHtml(WORDS[j].sound)}`
-      + (BRIDGE ? ` · <span class="bridge">${escHtml(WORDS[j].bridge)}</span>` : '') + '</span>'
-    ));
-  }
+  renderQuizQuestion();
 }
 
 function answerQuiz(oi) {
@@ -2453,30 +2778,8 @@ function settleAnswer(ok, chosen, typed) {
     }
   }
 
-  const fb = $('qz-feedback');
-  if (isWord) {
-    const w = WORDS[cur];
-    fb.innerHTML = `<strong>${ok ? 'Correct!' : 'Not quite.'}</strong> `
-      + `<span class="target" style="font-size:17px">${escHtml(w.text)}</span> = <strong>${escHtml(w.meaning)}</strong> `
-      + `(${escHtml(w.sound)}${BRIDGE ? `, <span class="bridge">${escHtml(w.bridge)}</span>` : ''}). ${escHtml(w.note)}`;
-  } else if (qState.mode === 'look') {
-    const it = ITEMS[cur];
-    // Side-by-side comparison of every option, marking the right one (and the wrong pick)
-    const cells = qState.opts.map((j) => {
-      const mark = (j === cur ? ' is-correct' : '') + (j === chosen && !ok ? ' is-wrong' : '');
-      return `<div class="cmp${mark}"><span class="target">${escHtml(displayGlyph(ITEMS[j].ch))}</span>`
-        + `<b>${escHtml(ITEMS[j].sound)}</b><small class="bridge">${escHtml(ITEMS[j].bridge)}</small></div>`;
-    }).join('');
-    fb.innerHTML = `<div class="compare-row">${cells}</div>`
-      + `<strong>${ok ? 'Correct!' : 'Added back to Box 1.'}</strong> ${escHtml(it.tip)}`;
-  } else {
-    const it = ITEMS[cur];
-    const said = typed !== null && typed !== undefined ? (typed ? ` You typed “${escHtml(typed)}”.` : '') : '';
-    fb.innerHTML = `<strong>${ok ? 'Correct!' : 'Added back to Box 1.'}</strong> `
-      + `<span class="target" style="font-size:17px">${escHtml(displayGlyph(it.ch))}</span> = <strong>${escHtml(it.sound)}</strong> `
-      + (BRIDGE ? `(<span class="bridge">${escHtml(it.bridge)}</span>).` : '.') + `${said} ${escHtml(it.tip)}`;
-  }
-  fb.classList.add('show');
+  qState.lastOutcome = { ok, chosen, typed };
+  renderQuizFeedback(ok, chosen, typed);
   $('qz-next-btn').style.display = 'inline-flex';
   if (qState.mode === 'type') $('qz-next-btn').focus();
   $('qz-score-lbl').textContent = `Score: ${qState.score}`;
@@ -2884,7 +3187,7 @@ function syncTraceModeUI() {
     mp.innerHTML = memReveal
       ? 'Compare your letter with the guide. Tap <strong style="font-size:inherit">Clear</strong> to try again.'
       : `Write ${kind} <strong>${escHtml(it.sound)}</strong>`
-        + (BRIDGE ? ` <span class="bridge">(${escHtml(it.bridge)})</span>` : '')
+        + (hasBridge() && it.bridgeHtml ? ` <span class="bridge">(${it.bridgeHtml})</span>` : '')
         + ' from memory, then tap <strong style="font-size:inherit">Check my letter</strong>.';
   }
 }
@@ -3097,6 +3400,66 @@ function hideSettingsDom() {
   }
   lastFocusedEl = null;
 }
+function renderTranslitPicker() {
+  const host = $('translit-picker');
+  if (!host) return;
+  const sel = new Set(selectedTranslitIds);
+  host.innerHTML = ALL_PACKS
+    .filter((l) => !!l.translit)
+    .map((l) => {
+      const isCur = l.id === LANG.id;
+      const on = sel.has(l.id);
+      const label = l.nativeName && l.nativeName !== l.name ? `${l.name} (${l.nativeName})` : l.name;
+      return `<label class="tl-chip${on ? ' active' : ''}${isCur ? ' is-current' : ''}">`
+        + `<input type="checkbox" value="${escHtml(l.id)}"${on ? ' checked' : ''}>`
+        + `<span>${escHtml(label)}</span>`
+        + (isCur ? ' <small>(current)</small>' : '')
+        + '</label>';
+    }).join('');
+}
+
+function applyTranslitSelection(ids) {
+  selectedTranslitIds = ids.filter((id) => PACK_BY_ID.has(id));
+  try { localStorage.setItem(TRANSLIT_KEY, JSON.stringify(selectedTranslitIds)); } catch (_) {}
+  renderTranslitPicker();
+  const toLoad = selectedTranslitIds.filter((id) => id !== LANG.id);
+  const loader = window.ScriptStudio.loadTranslit
+    ? window.ScriptStudio.loadTranslit(toLoad)
+    : Promise.resolve();
+  loader.then(() => {
+    refreshBridgeData();
+    syncBridgeTexts();
+    matrixBuilt = false;
+    wordsBuilt = false;
+    pickerBuiltCat = '';
+    if (currentTab === 'matrix') renderMatrix();
+    if (currentTab === 'words') renderWordsAndRules();
+    if (currentTab === 'review') {
+      if (activeSrsIdx >= 0 && srsRevealed) updateReviewTranslit(ITEMS[activeSrsIdx]);
+      else renderReview();
+    }
+    if (currentTab === 'trace') { updateTraceMeta(); syncTraceModeUI(); renderTracePicker(true); }
+    if (currentTab === 'quiz' && qState) {
+      if (qState.mode === 'bridge') resetQuizState();
+      else if ($('quiz-active').style.display !== 'none') {
+        renderQuizQuestion();
+        if (qState.answered && qState.lastOutcome) {
+          const { ok, chosen, typed } = qState.lastOutcome;
+          if (qState.mode !== 'type') {
+            const btns = $('qz-options').children;
+            for (let i = 0; i < btns.length; i++) {
+              btns[i].disabled = true;
+              if (qState.opts[i] === qState.curIdx) btns[i].classList.add('correct');
+              else if (qState.opts[i] === chosen && !ok) btns[i].classList.add('wrong');
+            }
+          }
+          renderQuizFeedback(ok, chosen, typed);
+        }
+      }
+    }
+  });
+}
+
 function openSettings() {
   let mastered = 0;
   for (let i = 0; i < ITEMS.length; i++) {
@@ -3113,6 +3476,7 @@ function openSettings() {
   $('st-q-acc').textContent = quizAcc;
   $('theme-select').value = state.theme;
   $('icon-theme-select').value = state.iconTheme;
+  renderTranslitPicker();
   state.dailyNewLimit = snapNewLimit(state.dailyNewLimit);
   $('new-limit-select').value = String(state.dailyNewLimit);
   const modal = $('settings-modal');
@@ -3298,6 +3662,11 @@ $('icon-theme-select').addEventListener('change', (e) => {
   saveIconThemePref(state.iconTheme);
   persistState();
   applyIconTheme();
+});
+$('translit-picker').addEventListener('change', (e) => {
+  if (!e.target || e.target.type !== 'checkbox') return;
+  const ids = Array.from($('translit-picker').querySelectorAll('input[type="checkbox"]:checked')).map((el) => el.value);
+  applyTranslitSelection(ids);
 });
 $('new-limit-select').addEventListener('change', (e) => {
   state.dailyNewLimit = snapNewLimit(+e.target.value);
@@ -3720,6 +4089,8 @@ if (canUseServiceWorker) {
         .then((readyReg) => {
         // Pre-cache every asset (including fonts) for the learner's chosen language(s)
         const ids = (window.ScriptStudio.chosen || []).filter(Boolean).map((l) => l.id);
+        const tlIds = selectedTranslitIds.filter((id) => !ids.includes(id));
+        if (tlIds.length) readyReg.active.postMessage({ type: 'cache-translit', ids: tlIds });
         if (!readyReg.active || !ids.length) {
           $('sw-badge').textContent = 'Offline Ready';
           $('sw-detail').textContent = `Service worker active (${readyReg.scope})`;

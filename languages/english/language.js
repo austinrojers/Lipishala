@@ -18,6 +18,9 @@ ScriptStudio.define('language', {
     sample: 'a',
   },
 
+  // Default transliteration scripts shown before the learner customises Settings → Transliteration scripts
+  defaultTranslit: ['malayalam', 'hindi'],
+
   // Two scripts are shown together as "Malayalam · Hindi"
   bridge: {
     name: 'Malayalam · Hindi',
@@ -56,7 +59,7 @@ ScriptStudio.define('language', {
   },
 
   text: {
-    bridgeLabel: 'Sound in Malayalam · Hindi',
+    bridgeLabel: 'Sound in {bridgeDescription}',
     matrixDesc: 'Every letter with its sound in Malayalam and Hindi script',
     signsQuizTitle: 'Letter Teams',
     signsQuizDesc: 'sh, ch, ee, oo and other pairs',

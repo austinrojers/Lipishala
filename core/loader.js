@@ -17,6 +17,7 @@
   const LANGS_KEY = 'lipishala-languages'; // languages the learner has chosen to learn (JSON array of ids)
   const PICKER_THEME_KEY = 'lipishala-theme'; // shared light/dark theme across languages
   const ICON_THEME_KEY = 'lipishala-icon-theme'; // shared light/dark app icon override across languages
+  const TRANSLIT_KEY = 'lipishala-translit-scripts'; // global array of selected transliteration pack ids
   const MOON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
   const SUN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>';
   const params = new URLSearchParams(location.search);
@@ -254,13 +255,60 @@
   const dir = `languages/${entry.id}/`;
 
   // Pack files register their parts here; core/app.js reads ScriptStudio.pack
+  const _scriptPromises = new Map();
+  const _compiledScripts = Object.create(null);
+
+  function loadTranslitOne(id) {
+    if (_compiledScripts[id]) return Promise.resolve(_compiledScripts[id]);
+    if (_scriptPromises.has(id)) return _scriptPromises.get(id);
+    const l = known(id);
+    if (!l || !l.translit) return Promise.resolve(null);
+    const p = loadScript(`languages/${l.id}/${l.translit}`)
+      .then(() => _compiledScripts[id] || null)
+      .catch((err) => { console.warn(`Could not load translit script for "${id}":`, err); return null; });
+    _scriptPromises.set(id, p);
+    return p;
+  }
+
+  function cacheTranslitOffline(ids, includeFonts) {
+    if (!ids.length || !('serviceWorker' in navigator)) return;
+    navigator.serviceWorker.ready
+      .then((reg) => { if (reg.active) reg.active.postMessage({ type: 'cache-translit', ids, includeFonts: includeFonts !== false }); })
+      .catch(() => {});
+  }
+
+  function loadTranslit(ids, opts) {
+    const valid = [...new Set((ids || []).filter((id) => { const l = known(id); return l && l.translit; }))];
+    if (!valid.length) return Promise.resolve([]);
+    cacheTranslitOffline(valid, !(opts && opts.cacheFonts === false));
+    return Promise.all(valid.map(loadTranslitOne));
+  }
+
+  function readSavedTranslitIds() {
+    try {
+      const raw = JSON.parse(store.get(TRANSLIT_KEY) || 'null');
+      if (Array.isArray(raw)) return raw.filter((id) => known(id));
+    } catch (_) {}
+    return null; // null = not customised yet; app uses pack.language.defaultTranslit
+  }
+
   window.ScriptStudio = {
     languages: LANGS,
     chosen: chosen.map(known),
     choiceKey: CHOICE_KEY,
+    translitKey: TRANSLIT_KEY,
+    scripts: _compiledScripts,
+    readSavedTranslitIds,
+    loadTranslit,
     lettersLearned,
     pack: { id: entry.id, entry },
     define(part, data) { this.pack[part] = data; },
+    defineScript(raw) {
+      if (!raw || !raw.id) return;
+      if (window.LIPISHALA_TRANSLIT && window.LIPISHALA_PHONEMES) {
+        _compiledScripts[raw.id] = window.LIPISHALA_TRANSLIT.compileScript(raw, window.LIPISHALA_PHONEMES);
+      }
+    },
   };
 
   // Apply the saved icon & manifest right away so the tab icon doesn't flash before core/app.js loads
@@ -283,12 +331,31 @@
   setIconVariant(savedIconVariant);
 
   // Stylesheets first (they declare the language font, which the tracing guide measures)
+  // Also pre-load any saved transliteration scripts (tiny script.js files only — never content.js/glyphs.js)
+  const preloadTranslitIds = [...new Set([entry.id, ...(readSavedTranslitIds() || [])])];
   Promise.all((entry.styles || []).map((css) => loadStyle(dir + css)))
-    .then(() => (entry.scripts || []).reduce((p, file) => p.then(() => loadScript(dir + file)), Promise.resolve()))
+    .then(() => Promise.all([
+      (entry.scripts || []).reduce((p, file) => p.then(() => loadScript(dir + file)), Promise.resolve()),
+      loadTranslit(preloadTranslitIds),
+    ]))
     .then(() => {
       const pack = window.ScriptStudio.pack;
       if (!pack.language || !pack.content) throw new Error(`${dir} must define both 'language' and 'content'.`);
-      return loadScript('core/app.js');
+      const defaults = (pack.language.defaultTranslit || []).filter((id) => id !== entry.id);
+      const savedIds = readSavedTranslitIds();
+      const tasks = [];
+      // If user hasn't customised transliteration scripts yet, load the pack's defaults before starting app.js
+      if (savedIds === null && defaults.length) tasks.push(loadTranslit(defaults));
+      // Pre-load English script.js (without forcing font caching) when the pack has any voiced `pv` entry
+      // so Roman voiced display works even when English isn't selected as a bridge script.
+      const hasPv = (pack.content.letters || []).some((l) => l && l.pv)
+        || (pack.content.words || []).some((w) => w && w.pv);
+      const enAlreadyPlanned = (savedIds || defaults).includes('english');
+      if (hasPv && !enAlreadyPlanned && known('english') && known('english').translit && entry.id !== 'english') {
+        tasks.push(loadTranslit(['english'], { cacheFonts: false }));
+      }
+      return tasks.length ? Promise.all(tasks) : null;
     })
+    .then(() => loadScript('core/app.js'))
     .catch((err) => fail(`Language pack "${entry.id}" could not be loaded: ${err.message}`));
 })();

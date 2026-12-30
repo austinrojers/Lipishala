@@ -1,0 +1,1392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Lipishala Translit Studio (Dev Only)</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <style>
+    :root {
+      --bg: #f6f7f5;
+      --surface: #ffffff;
+      --surface-2: #eff2ef;
+      --border: #dde3df;
+      --border-strong: #c4cec7;
+      --text: #13201e;
+      --muted: #5a6b66;
+      --accent: #0e6f64;
+      --accent-soft: rgba(14, 111, 100, 0.10);
+      --accent-ink: #ffffff;
+      --ok: #16a34a;
+      --ok-soft: rgba(22, 163, 74, 0.12);
+      --warn: #d97706;
+      --warn-soft: rgba(217, 119, 6, 0.14);
+      --err: #dc2626;
+      --err-soft: rgba(220, 38, 38, 0.12);
+      --diff-del: rgba(220, 38, 38, 0.10);
+      --diff-add: rgba(22, 163, 74, 0.12);
+      --shadow-sm: 0 1px 2px rgba(10, 28, 25, 0.05);
+      --radius: 14px;
+      --radius-sm: 10px;
+      --font-ui: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    }
+    [data-theme="dark"] {
+      --bg: #0d1114;
+      --surface: #151b20;
+      --surface-2: #1c252b;
+      --border: #263138;
+      --border-strong: #374650;
+      --text: #ebf1ef;
+      --muted: #8fa19c;
+      --accent: #2ec4ab;
+      --accent-soft: rgba(46, 196, 171, 0.13);
+      --accent-ink: #091714;
+      --ok: #22c55e;
+      --ok-soft: rgba(34, 197, 94, 0.15);
+      --warn: #f59e0b;
+      --warn-soft: rgba(245, 158, 11, 0.16);
+      --err: #f87171;
+      --err-soft: rgba(248, 113, 113, 0.15);
+      --diff-del: rgba(248, 113, 113, 0.14);
+      --diff-add: rgba(74, 222, 128, 0.14);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.25);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text); font: 13.5px/1.45 var(--font-ui); }
+    button, input, select, textarea { font: inherit; color: inherit; }
+    button { cursor: pointer; }
+    [hidden] { display: none !important; }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+
+    /* Header (matches main app look) */
+    .topbar {
+      position: sticky; top: 0; z-index: 40;
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 10px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 12px;
+      box-shadow: var(--shadow-sm);
+    }
+    .brand { display: flex; align-items: center; gap: 8px; margin-right: 4px; }
+    .brand strong { font-size: 15px; letter-spacing: -0.015em; }
+    .dev-pill {
+      font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase;
+      padding: 2px 7px; border-radius: 999px; background: var(--warn-soft); color: var(--warn);
+    }
+    .seg { display: inline-flex; background: var(--surface-2); padding: 3px; border-radius: var(--radius-sm); border: 1px solid var(--border); gap: 2px; }
+    .seg button {
+      border: none; background: transparent; padding: 5px 12px; border-radius: 7px;
+      font-size: 12.5px; font-weight: 600; color: var(--muted); display: inline-flex; align-items: center; gap: 6px;
+      transition: background .15s, color .15s;
+    }
+    .seg button:hover { color: var(--text); }
+    .seg button.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
+    .seg button .cnt { font-size: 11px; font-weight: 600; opacity: .68; font-variant-numeric: tabular-nums; }
+    .spacer { flex: 1; }
+    .btn {
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      padding: 6px 12px; border-radius: var(--radius-sm); font-size: 12.5px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 6px; transition: background .15s, border-color .15s;
+    }
+    .btn:hover { background: var(--surface-2); border-color: var(--border-strong); }
+    .btn.is-open { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+    .btn:disabled { opacity: .45; cursor: not-allowed; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .btn-primary:hover { filter: brightness(1.06); background: var(--accent); }
+    .btn-danger { color: var(--err); border-color: rgba(220,38,38,.35); background: var(--err-soft); }
+    .btn-sm { padding: 4px 9px; font-size: 11.5px; border-radius: 8px; }
+    .icon-btn {
+      width: 36px; height: 36px; border-radius: var(--radius-sm);
+      border: 1px solid var(--border); background: var(--surface); color: var(--text);
+      display: grid; place-items: center; transition: all .15s; flex-shrink: 0; padding: 0;
+    }
+    .icon-btn:hover { border-color: var(--border-strong); background: var(--surface-2); }
+    .icon-btn:active { transform: scale(0.95); }
+    .icon-btn:focus-visible, .btn:focus-visible, .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .icon-btn svg { width: 18px; height: 18px; }
+    .badge {
+      min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+      background: var(--accent-ink); color: var(--accent); font-size: 11px; font-weight: 700;
+      display: inline-grid; place-items: center;
+    }
+    .btn:not(.btn-primary) .badge { background: var(--accent-soft); color: var(--accent); }
+
+    /* Health & progress strip */
+    .statusbar {
+      background: var(--surface-2); border-bottom: 1px solid var(--border);
+      padding: 8px 20px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; font-size: 12px;
+    }
+    .progress-wrap { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 600; }
+    .progress-bar { width: 96px; height: 7px; border-radius: 999px; background: var(--border); overflow: hidden; }
+    .progress-bar > i { display: block; height: 100%; background: var(--ok); border-radius: 999px; transition: width .2s ease; }
+    .stat-btn {
+      border: 1px solid transparent; background: transparent; padding: 2px 8px; border-radius: 999px;
+      display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-size: 12px;
+    }
+    .stat-btn:hover { background: var(--surface); border-color: var(--border); color: var(--text); }
+    .stat-btn b { color: var(--text); font-variant-numeric: tabular-nums; }
+    .stat-btn.ok b { color: var(--ok); }
+    .stat-btn.warn { background: var(--warn-soft); border-color: rgba(217, 119, 6, 0.25); }
+    .stat-btn.warn b { color: var(--warn); }
+    .stat-btn.err { background: var(--err-soft); border-color: rgba(220, 38, 38, 0.25); }
+    .stat-btn.err b { color: var(--err); }
+
+    /* Workspace layout */
+    .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 14px 20px 44px; max-width: 1640px; margin: 0 auto; }
+    .workspace-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .tool-group { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+    .target-pill {
+      font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent);
+    }
+
+    /* Drawers */
+    .panel {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 12px 14px;
+    }
+    .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+    .panel-head h2 { margin: 0; font-size: 14px; }
+    .palette-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 6px; }
+    .pal-group h3 { margin: 8px 0 5px; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .pal-tokens { display: flex; flex-wrap: wrap; gap: 5px; }
+    .tok-btn {
+      border: 1px solid var(--border); background: var(--surface-2); border-radius: 7px;
+      padding: 3px 7px; font-size: 12px; display: inline-flex; align-items: center; gap: 5px;
+    }
+    .tok-btn:hover { border-color: var(--accent); background: var(--accent-soft); }
+    .tok-btn code { font-weight: 700; color: var(--accent); font-family: ui-monospace, monospace; }
+    .tok-btn small { color: var(--muted); font-size: 10.5px; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    /* Blast radius tuner */
+    .tuner-grid { display: grid; grid-template-columns: minmax(280px, 380px) minmax(0, 1fr); gap: 14px; }
+    @media (max-width: 900px) { .tuner-grid { grid-template-columns: 1fr; } }
+    .tuner-kv { display: grid; grid-template-columns: 78px 1fr auto; gap: 6px; align-items: center; margin-bottom: 6px; }
+    .tuner-kv input, .tuner-row input, .tuner-row select {
+      border: 1px solid var(--border); background: var(--surface-2); border-radius: 7px; padding: 4px 8px;
+    }
+    .tuner-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; font-size: 12.5px; }
+    .blast-list { max-height: 290px; overflow-y: auto; border: 1px solid var(--border); border-radius: 9px; }
+    .blast-item {
+      display: grid; grid-template-columns: 92px minmax(0, 1fr) auto; gap: 8px; align-items: center;
+      padding: 6px 10px; border-bottom: 1px solid var(--border); font-size: 12.5px;
+    }
+    .blast-item:last-child { border-bottom: none; }
+    .blast-before { color: var(--err); text-decoration: line-through; }
+    .blast-after { color: var(--ok); font-weight: 600; }
+
+    /* Filters */
+    .filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+    .chip-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .chip-sep { width: 1px; height: 18px; background: var(--border); margin: 0 2px; }
+    .chip {
+      border: 1px solid var(--border); background: var(--surface); color: var(--muted);
+      padding: 4px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+      display: inline-flex; align-items: center; gap: 5px; transition: background .12s, border-color .12s;
+    }
+    .chip:hover { border-color: var(--border-strong); color: var(--text); }
+    .chip.active { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+    .chip.has-issue:not(.active) { border-color: rgba(217, 119, 6, 0.35); color: var(--warn); }
+    .chip.has-err:not(.active) { border-color: rgba(220, 38, 38, 0.4); color: var(--err); }
+    .chip span { font-variant-numeric: tabular-nums; opacity: .82; }
+    .search {
+      border: 1px solid var(--border); background: var(--surface); border-radius: var(--radius-sm);
+      padding: 6px 11px; min-width: 240px; flex: 1; max-width: 380px;
+    }
+    .search:focus, .cell-input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+    .kbd-hint { font-size: 11px; color: var(--muted); white-space: nowrap; }
+    kbd {
+      display: inline-block; padding: 0 5px; border-radius: 4px; border: 1px solid var(--border-strong);
+      background: var(--surface-2); font: 600 10.5px ui-monospace, monospace;
+    }
+    .empty-state { padding: 28px 16px; text-align: center; color: var(--muted); }
+    .empty-state p { margin: 0 0 10px; font-size: 13px; }
+    .th-sub { display: block; font-size: 10px; font-weight: 500; text-transform: none; letter-spacing: 0; opacity: .75; margin-top: 1px; }
+    .tuner-step { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .05em; color: var(--accent); margin-bottom: 6px; }
+    .blast-note { font-size: 11.5px; color: var(--warn); padding: 6px 10px; background: var(--warn-soft); border-top: 1px solid var(--border); }
+
+    /* Table */
+    .table-wrap { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; min-width: 1080px; }
+    thead th {
+      position: sticky; top: 0; background: var(--surface-2); border-bottom: 1px solid var(--border);
+      text-align: left; padding: 8px 10px; font-size: 11.5px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted);
+      white-space: nowrap;
+    }
+    tbody tr { border-bottom: 1px solid var(--border); vertical-align: top; }
+    tbody tr:last-child { border-bottom: none; }
+    tbody tr.is-active { background: var(--accent-soft); }
+    tbody tr.is-dirty td:first-child { box-shadow: inset 3px 0 0 var(--warn); }
+    tbody tr.is-confirmed { opacity: .88; }
+    tbody td { padding: 7px 10px; }
+    .native { font-size: 20px; font-weight: 600; line-height: 1.3; }
+    .sub { font-size: 11.5px; color: var(--muted); }
+    .cell-input {
+      width: 100%; min-width: 140px; border: 1px solid var(--border); background: var(--bg);
+      border-radius: 7px; padding: 4px 7px;
+    }
+    .cell-input.invalid { border-color: var(--err); background: var(--err-soft); }
+    .bad-toks { margin-top: 3px; font-size: 11px; color: var(--err); font-weight: 600; }
+    .gen-out { font-size: 16px; line-height: 1.4; display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .gen-out .tl { unicode-bidi: isolate; }
+    .gen-voiced {
+      margin-top: 3px; font-size: 14.5px; line-height: 1.35;
+      display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
+      color: var(--accent); font-weight: 600;
+    }
+    .gen-voiced .tl { unicode-bidi: isolate; }
+    .v-tag {
+      font-size: 9.5px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+      padding: 1px 5px; border-radius: 999px; background: var(--accent-soft); color: var(--accent);
+      white-space: nowrap;
+    }
+    .flag {
+      display: inline-flex; align-items: center; padding: 1px 6px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 700; white-space: nowrap;
+    }
+    .flag-approx { background: var(--warn-soft); color: var(--warn); }
+    .flag-err { background: var(--err-soft); color: var(--err); }
+    .flag-ok { background: var(--ok-soft); color: var(--ok); }
+    .flag-diff { background: var(--warn-soft); color: var(--warn); }
+    .ov-stack { display: flex; flex-direction: column; gap: 4px; min-width: 130px; }
+    .ov-row { display: grid; grid-template-columns: 32px 1fr; gap: 4px; align-items: center; }
+    .ov-row span { font-size: 10.5px; color: var(--muted); font-weight: 700; text-transform: uppercase; }
+    .ov-row input {
+      border: 1px solid var(--border); background: var(--bg); border-radius: 6px; padding: 2px 6px; font-size: 13px; width: 100%;
+    }
+    .ov-row input.has-val { border-color: var(--accent); background: var(--accent-soft); }
+    .confirm-btn {
+      border: 1px solid var(--border); background: var(--surface); border-radius: 8px;
+      padding: 4px 9px; font-size: 12px; font-weight: 700; white-space: nowrap;
+    }
+    .confirm-btn.on { background: var(--ok-soft); border-color: var(--ok); color: var(--ok); }
+
+    /* Modal */
+    .backdrop {
+      position: fixed; inset: 0; z-index: 90; background: rgba(0,0,0,0.52);
+      display: flex; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal {
+      width: 100%; max-width: 860px; max-height: 88vh; overflow: auto;
+      background: var(--surface); border: 1px solid var(--border); border-radius: 16px; padding: 18px;
+      box-shadow: 0 20px 60px rgba(0,0,0,0.35);
+    }
+    .modal-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-bottom: 12px; }
+    .modal-head h2 { margin: 0; font-size: 17px; }
+    .diff-item { border: 1px solid var(--border); border-radius: 9px; margin-bottom: 8px; overflow: hidden; }
+    .diff-head {
+      background: var(--surface-2); padding: 6px 10px; font-size: 12px; font-weight: 600;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
+    .diff-line { padding: 5px 10px; white-space: pre-wrap; word-break: break-word; font: 12px/1.45 ui-monospace, monospace; }
+    .diff-before { background: var(--diff-del); }
+    .diff-after { background: var(--diff-add); }
+    .modal-foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
+    .note-box {
+      padding: 10px 12px; border-radius: 9px; border: 1px solid var(--border);
+      background: var(--surface-2); font-size: 12.5px; margin-bottom: 12px;
+    }
+    .toast {
+      position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%);
+      background: var(--text); color: var(--bg); padding: 8px 16px; border-radius: 999px;
+      font-weight: 600; font-size: 12.5px; z-index: 120; opacity: 0; pointer-events: none; transition: opacity .18s;
+    }
+    .toast.show { opacity: 1; }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <strong>Lipishala Translit Studio</strong>
+      <span class="dev-pill">Dev Only</span>
+    </div>
+    <div class="seg" id="lang-tabs" role="tablist" aria-label="Language pack"></div>
+    <div class="spacer"></div>
+    <button type="button" class="btn btn-primary" id="btn-review-changes" disabled>
+      Review &amp; Save <span class="badge" id="pending-badge">0</span>
+    </button>
+    <button type="button" class="icon-btn" id="btn-theme" aria-label="Switch theme" title="Switch theme"></button>
+  </header>
+
+  <div class="statusbar" id="statusbar"></div>
+
+  <main class="layout">
+    <div class="workspace-bar">
+      <div class="seg" id="kind-tabs" role="tablist" aria-label="Section">
+        <button type="button" data-kind="letter" class="active">Letters <span class="cnt" id="cnt-letters"></span></button>
+        <button type="button" data-kind="word">Words <span class="cnt" id="cnt-words"></span></button>
+      </div>
+      <input type="search" class="search" id="search-input" placeholder="Search letter/word, meaning, p, pv, or output…">
+      <div class="tool-group">
+        <button type="button" class="btn" id="btn-palette" aria-pressed="false" title="Click tokens to insert into the focused p or pv box">Phoneme Palette</button>
+        <button type="button" class="btn" id="btn-tuner" aria-pressed="false" title="Test script.js rule changes across all packs before saving">Script Tuner</button>
+      </div>
+    </div>
+
+    <section class="panel" id="palette-panel" hidden>
+      <div class="panel-head">
+        <h2>Phoneme Palette <span class="target-pill" id="palette-target">Insert into: p</span></h2>
+        <button type="button" class="btn btn-sm" id="palette-close">Hide</button>
+      </div>
+      <div class="sub" style="margin-bottom:8px">
+        Click any token to insert into your last-focused <code>p</code> or <code>pv</code> box.
+        Rules: <b>double vowel</b> = length (<code>aa ii uu ee oo</code>) ·
+        <b>uppercase</b> = retroflex (<code>T Th D Dh N L S</code>) ·
+        <b><code>h</code></b> = aspiration ·
+        <b><code>.</code></b> = special/dotted ·
+        <b><code>x</code></b> = half vowel (<code>ax ix ux ex ox</code>)
+      </div>
+      <div id="palette-body"></div>
+    </section>
+
+    <section class="panel" id="tuner-panel" hidden>
+      <div class="panel-head">
+        <h2>Script Tuner — Blast Radius Preview</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <select id="tuner-script-select" class="btn btn-sm" aria-label="Target script"></select>
+          <button type="button" class="btn btn-sm" id="tuner-reset">Reset</button>
+          <button type="button" class="btn btn-sm btn-primary" id="tuner-queue" disabled>Queue for Save</button>
+          <button type="button" class="btn btn-sm" id="tuner-close">Hide</button>
+        </div>
+      </div>
+      <div class="tuner-grid">
+        <div>
+          <div class="tuner-step">1. Tweak script rules &amp; approximations</div>
+          <div id="tuner-controls"></div>
+        </div>
+        <div>
+          <div class="tuner-step">2. Preview impact across all language packs</div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px">
+            <strong id="blast-summary" style="font-size:12.5px">0 entries changed</strong>
+            <span class="sub">In-memory preview — nothing saved yet</span>
+          </div>
+          <div class="blast-list" id="blast-list"></div>
+        </div>
+      </div>
+    </section>
+
+    <div class="filters">
+      <div id="filter-chips" class="chip-group"></div>
+      <span class="kbd-hint"><kbd>j</kbd>/<kbd>k</kbd> move · <kbd>c</kbd> confirm &amp; next · <kbd>Ctrl+S</kbd> review</span>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead id="table-head"></thead>
+        <tbody id="table-body"></tbody>
+      </table>
+    </div>
+  </main>
+
+  <div class="backdrop" id="diff-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="diff-title">
+      <div class="modal-head">
+        <h2 id="diff-title">Review Pending Changes</h2>
+        <button type="button" class="btn btn-sm" id="diff-close">Close</button>
+      </div>
+      <div id="diff-body"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-danger" id="diff-discard-all">Discard All</button>
+        <button type="button" class="btn" id="diff-cancel">Cancel</button>
+        <button type="button" class="btn btn-primary" id="diff-save">Save to Disk</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script src="/core/phonemes.js"></script>
+  <script src="/core/translit.js"></script>
+  <script>
+  (function () {
+    'use strict';
+
+    const PHONEMES = window.LIPISHALA_PHONEMES;
+    const ENGINE = window.LIPISHALA_TRANSLIT;
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    // Synchronous deterministic 64-bit hex hash (works in all browsers without async SubtleCrypto)
+    function stableHash(str) {
+      let h1 = 0xdeadbeef ^ str.length, h2 = 0x41c6ce57 ^ str.length;
+      for (let i = 0; i < str.length; i++) {
+        const ch = str.charCodeAt(i);
+        h1 = Math.imul(h1 ^ ch, 2654435761);
+        h2 = Math.imul(h2 ^ ch, 1597334677);
+      }
+      h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+      h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+      return (h2 >>> 0).toString(16).padStart(8, '0') + (h1 >>> 0).toString(16).padStart(8, '0');
+    }
+
+    function deepClone(v) { return JSON.parse(JSON.stringify(v)); }
+
+    let SERVER = null;           // raw /api/state payload
+    let compiledBase = {};       // compiled from disk script.js
+    let compiledActive = {};     // compiled with any queued/draft script edits
+    let draftScripts = {};       // pending/tuner edits to rawScripts: { [id]: { rules, approx } }
+    let queuedScripts = {};      // explicitly queued script edits: { [id]: { rules, approx } }
+    let contentEdits = new Map();// key `${lang}:${kind}:${text}` -> { lang, kind, text, p?, overrides? }
+    let reviewLog = {};          // sidecar tools/translit-review.json
+
+    let curLang = '';
+    let curKind = 'letter';
+    let curFilter = 'all';
+    let activeRowIdx = 0;
+    let lastFocusedInput = null;
+    let visibleItems = [];
+    let tunerScriptId = '';
+    let toastTimer = 0;
+
+    function toast(msg) {
+      const el = $('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    const itemKey = (lang, kind, text) => `${lang}:${kind}:${text}`;
+
+    function effectiveItem(lang, item) {
+      const ed = contentEdits.get(itemKey(lang, item.kind, item.text));
+      return {
+        ...item,
+        p: ed && 'p' in ed ? ed.p : item.p,
+        pv: ed && 'pv' in ed ? ed.pv : (item.pv || ''),
+        overrides: ed && 'overrides' in ed ? ed.overrides : item.overrides,
+        dirty: !!ed,
+      };
+    }
+
+    function getUnknownTokens(p, allowEmpty) {
+      const trimmed = String(p || '').trim();
+      if (!trimmed) return allowEmpty ? [] : ['(empty)'];
+      return trimmed.split(/\s+/).filter((tok) => !PHONEMES[tok]);
+    }
+
+    function renderTarget(item, targetId, compMap, sourceLang) {
+      const sc = compMap[targetId];
+      if (!sc) return { text: '', exact: true, overridden: false };
+      if (item.overrides && item.overrides[targetId]) {
+        return { text: item.overrides[targetId], exact: true, overridden: true };
+      }
+      const opts = { sourceLang: sourceLang || curLang };
+      if (item.kind === 'letter' && item.combining) opts.form = 'matra';
+      const res = ENGINE.transliterate(item.p, sc, opts);
+      return { text: res.text, exact: res.exact, overridden: false };
+    }
+
+    function renderVoicedTarget(item, targetId, compMap, sourceLang) {
+      const pv = String(item.pv || '').trim();
+      const sc = compMap[targetId];
+      if (!pv || !sc) return { text: '', exact: true };
+      const opts = { sourceLang: sourceLang || curLang };
+      if (item.kind === 'letter' && item.combining) opts.form = 'matra';
+      const res = ENGINE.transliterate(pv, sc, opts);
+      return { text: res.text, exact: res.exact };
+    }
+
+    function computeItemHash(eff, lang, compMap) {
+      const outputs = {};
+      const voicedOutputs = {};
+      const cleanPv = String(eff.pv || '').trim().replace(/\s+/g, ' ');
+      for (const tid of SERVER.scriptIds) {
+        if (tid === lang) continue;
+        outputs[tid] = renderTarget(eff, tid, compMap, lang).text;
+        if (cleanPv) voicedOutputs[tid] = renderVoicedTarget(eff, tid, compMap, lang).text;
+      }
+      const ov = {};
+      for (const [k, v] of Object.entries(eff.overrides || {})) {
+        if (v && String(v).trim()) ov[k] = String(v).trim();
+      }
+      const payload = {
+        p: String(eff.p || ''),
+        outputs: Object.keys(outputs).sort().reduce((a, k) => { a[k] = outputs[k]; return a; }, {}),
+        overrides: Object.keys(ov).sort().reduce((a, k) => { a[k] = ov[k]; return a; }, {}),
+      };
+      if (cleanPv) {
+        payload.pv = cleanPv;
+        payload.voicedOutputs = Object.keys(voicedOutputs).sort().reduce((a, k) => { a[k] = voicedOutputs[k]; return a; }, {});
+      }
+      return stableHash(JSON.stringify(payload));
+    }
+
+    function isConfirmed(eff, lang) {
+      const rec = reviewLog[itemKey(lang, eff.kind, eff.text)];
+      if (!rec) return false;
+      return rec.hash === computeItemHash(eff, lang, compiledActive);
+    }
+
+    function recompileScripts() {
+      ENGINE.clearCache();
+      compiledBase = {};
+      compiledActive = {};
+      for (const id of SERVER.scriptIds) {
+        const baseRaw = SERVER.rawScripts[id];
+        compiledBase[id] = ENGINE.compileScript(baseRaw, PHONEMES);
+        const overrideRaw = draftScripts[id] || queuedScripts[id];
+        if (overrideRaw) {
+          const merged = { ...deepClone(baseRaw), rules: deepClone(overrideRaw.rules), approx: deepClone(overrideRaw.approx) };
+          compiledActive[id] = ENGINE.compileScript(merged, PHONEMES);
+        } else {
+          compiledActive[id] = compiledBase[id];
+        }
+      }
+    }
+
+    function getPackAnalysis(langId) {
+      const pack = SERVER.packs[langId];
+      const otherIds = SERVER.scriptIds.filter((id) => id !== langId);
+      const collisions = new Set();
+      for (const tid of otherIds) {
+        const byText = new Map();
+        for (const raw of pack.letters) {
+          if (raw.combining) continue;
+          const eff = effectiveItem(langId, raw);
+          const out = renderTarget(eff, tid, compiledActive, langId).text;
+          if (!byText.has(out)) byText.set(out, []);
+          byText.get(out).push(raw.text);
+        }
+        for (const [, arr] of byText.entries()) {
+          if (arr.length > 1) arr.forEach((ch) => collisions.add(ch));
+        }
+      }
+      const analyzeList = (list) => list.map((raw) => {
+        const eff = effectiveItem(langId, raw);
+        const badTokens = getUnknownTokens(eff.p, false);
+        const badPvTokens = getUnknownTokens(eff.pv, true);
+        const hasVoiced = !!String(eff.pv || '').trim();
+        const outputs = {};
+        const voicedOutputs = {};
+        let usedFallback = false;
+        for (const tid of otherIds) {
+          const r = renderTarget(eff, tid, compiledActive, langId);
+          outputs[tid] = r;
+          if (!r.exact) usedFallback = true;
+          if (hasVoiced) {
+            const v = renderVoicedTarget(eff, tid, compiledActive, langId);
+            voicedOutputs[tid] = v;
+            if (!v.exact) usedFallback = true;
+          }
+        }
+        const ownOut = compiledActive[langId] ? renderTarget(eff, langId, compiledActive, langId).text : eff.text;
+        const ownMismatch = pack.strictRoundTrip && eff.p && ownOut !== eff.text;
+        const hasOverride = Object.values(eff.overrides || {}).some((v) => v && String(v).trim());
+        const hasCollision = eff.kind === 'letter' && collisions.has(eff.text);
+        const confirmed = isConfirmed(eff, langId);
+        return {
+          eff, badTokens, badPvTokens, hasVoiced, outputs, voicedOutputs, usedFallback, ownOut, ownMismatch, hasOverride, hasCollision, confirmed,
+        };
+      });
+      return { letters: analyzeList(pack.letters), words: analyzeList(pack.words), collisionCount: collisions.size };
+    }
+
+    function pendingCount() {
+      return contentEdits.size + Object.keys(queuedScripts).length;
+    }
+
+    function updatePendingBadge() {
+      const n = pendingCount();
+      $('pending-badge').textContent = String(n);
+      $('btn-review-changes').disabled = n === 0;
+    }
+
+    const MOON_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>';
+    const SUN_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="5"/><path d="M12 1v2M12 21v2M4.22 4.22l1.42 1.42M18.36 18.36l1.42 1.42M1 12h2M21 12h2M4.22 19.78l1.42-1.42M18.36 5.64l1.42-1.42"/></svg>';
+
+    function applyThemeIcon(theme) {
+      const dark = theme === 'dark';
+      document.documentElement.setAttribute('data-theme', theme);
+      const btn = $('btn-theme');
+      if (!btn) return;
+      const label = dark ? 'Switch to light theme' : 'Switch to dark theme';
+      btn.innerHTML = dark ? SUN_SVG : MOON_SVG;
+      btn.setAttribute('aria-label', label);
+      btn.setAttribute('title', label);
+    }
+
+    function updatePaletteTarget() {
+      const pill = $('palette-target');
+      if (!pill) return;
+      const isPv = lastFocusedInput && lastFocusedInput.matches('input[data-pv]');
+      pill.textContent = `Insert into: ${isPv ? 'pv (voiced)' : 'p (orthographic)'}`;
+    }
+
+    function renderStatusBar(analysis) {
+      const all = [...analysis.letters, ...analysis.words];
+      const invalid = all.filter((x) => x.badTokens.length || x.badPvTokens.length).length;
+      const voiced = all.filter((x) => x.hasVoiced).length;
+      const rt = all.filter((x) => x.ownMismatch).length;
+      const fallback = all.filter((x) => x.usedFallback).length;
+      const confirmed = all.filter((x) => x.confirmed).length;
+      const pct = all.length ? Math.round((confirmed / all.length) * 100) : 0;
+      const pack = SERVER.packs[curLang];
+      const cl = $('cnt-letters'), cw = $('cnt-words');
+      if (cl) cl.textContent = String(analysis.letters.length);
+      if (cw) cw.textContent = String(analysis.words.length);
+      $('statusbar').innerHTML = `
+        <span class="progress-wrap" title="${pct}% confirmed in ${esc(pack.name)}">
+          <span class="progress-bar"><i style="width:${pct}%"></i></span>
+          <span>${confirmed}/${all.length} confirmed</span>
+        </span>
+        <button type="button" class="stat-btn ${invalid ? 'err' : 'ok'}" data-jump-filter="invalid">Tokens: <b>${invalid ? `${invalid} invalid` : 'All valid'}</b></button>
+        <button type="button" class="stat-btn" data-jump-filter="voiced">Voiced: <b>${voiced}</b></button>
+        ${pack.strictRoundTrip ? `<button type="button" class="stat-btn ${rt ? 'warn' : 'ok'}" data-jump-filter="roundtrip">Round-trip: <b>${rt ? `${rt} mismatch${rt === 1 ? '' : 'es'}` : 'Clean'}</b></button>` : ''}
+        <button type="button" class="stat-btn" data-jump-filter="fallback">Fallbacks: <b>${fallback}</b></button>
+        <button type="button" class="stat-btn ${analysis.collisionCount ? 'warn' : ''}" data-jump-filter="collision">Collisions: <b>${analysis.collisionCount}</b></button>
+      `;
+    }
+
+    function renderFilters(rows) {
+      const counts = {
+        all: rows.length,
+        unconfirmed: rows.filter((r) => !r.confirmed).length,
+        voiced: rows.filter((r) => r.hasVoiced).length,
+        fallback: rows.filter((r) => r.usedFallback).length,
+        override: rows.filter((r) => r.hasOverride).length,
+        roundtrip: rows.filter((r) => r.ownMismatch).length,
+        collision: rows.filter((r) => r.hasCollision).length,
+        invalid: rows.filter((r) => r.badTokens.length || r.badPvTokens.length).length,
+        'invalid-voiced': rows.filter((r) => r.badPvTokens.length).length,
+      };
+      const primary = [
+        ['all', 'All'],
+        ['unconfirmed', 'Unconfirmed'],
+        ['voiced', 'Has voiced'],
+        ['override', 'Has override'],
+        ['fallback', 'Fallback'],
+      ];
+      const issues = [
+        ['invalid', 'Invalid token', 'has-err'],
+        ['invalid-voiced', 'Invalid voiced', 'has-err'],
+        ['roundtrip', 'Round-trip mismatch', 'has-issue'],
+        ['collision', 'Collisions', 'has-issue'],
+      ].filter(([id]) => counts[id] > 0 || curFilter === id);
+
+      const chipHtml = (id, label, extraCls = '') =>
+        `<button type="button" class="chip${curFilter === id ? ' active' : ''}${counts[id] > 0 && extraCls ? ' ' + extraCls : ''}" data-filter="${id}">${label} <span>${counts[id]}</span></button>`;
+
+      $('filter-chips').innerHTML = primary.map(([id, label]) => chipHtml(id, label)).join('')
+        + (issues.length ? `<span class="chip-sep" aria-hidden="true"></span>` + issues.map(([id, label, cls]) => chipHtml(id, label, cls)).join('') : '');
+    }
+
+    function matchesFilter(row) {
+      if (curFilter === 'unconfirmed') return !row.confirmed;
+      if (curFilter === 'voiced') return row.hasVoiced;
+      if (curFilter === 'fallback') return row.usedFallback;
+      if (curFilter === 'roundtrip') return row.ownMismatch;
+      if (curFilter === 'collision') return row.hasCollision;
+      if (curFilter === 'override') return row.hasOverride;
+      if (curFilter === 'invalid') return row.badTokens.length > 0 || row.badPvTokens.length > 0;
+      if (curFilter === 'invalid-voiced') return row.badPvTokens.length > 0;
+      return true;
+    }
+
+    function formatGenCell(sc, out, vOut) {
+      const style = sc.font ? ` style="font-family:${esc(sc.font)}"` : '';
+      const dir = esc(sc.dir || 'ltr');
+      const badges = [
+        out.overridden ? '<span class="flag flag-ok" title="Using word override">ovr</span>' : '',
+        !out.exact ? '<span class="flag flag-approx" title="Uses approximate fallback">≈</span>' : '',
+      ].join('');
+      let voicedHtml = '';
+      if (vOut && vOut.text && vOut.text !== out.text) {
+        const vBadge = !vOut.exact ? '<span class="flag flag-approx" title="Voiced form uses approximate fallback">≈</span>' : '';
+        voicedHtml = `<div class="gen-voiced"><span class="v-tag">Voiced</span><span class="tl" dir="${dir}"${style}>${esc(vOut.text)}</span>${vBadge}</div>`;
+      }
+      return `<div class="gen-out"><span class="tl" dir="${dir}"${style}>${esc(out.text || '—')}</span>${badges}</div>${voicedHtml}`;
+    }
+
+    function renderTable() {
+      const analysis = getPackAnalysis(curLang);
+      renderStatusBar(analysis);
+      const rows = curKind === 'letter' ? analysis.letters : analysis.words;
+      renderFilters(rows);
+
+      const q = $('search-input').value.trim().toLowerCase();
+      visibleItems = rows.filter((r) => {
+        if (!matchesFilter(r)) return false;
+        if (!q) return true;
+        const outs = Object.values(r.outputs).map((o) => o.text).join(' ').toLowerCase();
+        const vOuts = Object.values(r.voicedOutputs || {}).map((o) => o.text).join(' ').toLowerCase();
+        return r.eff.text.toLowerCase().includes(q)
+          || (r.eff.meaning || '').toLowerCase().includes(q)
+          || (r.eff.sound || '').toLowerCase().includes(q)
+          || (r.eff.p || '').toLowerCase().includes(q)
+          || (r.eff.pv || '').toLowerCase().includes(q)
+          || outs.includes(q)
+          || vOuts.includes(q);
+      });
+      if (activeRowIdx >= visibleItems.length) activeRowIdx = Math.max(0, visibleItems.length - 1);
+
+      const otherIds = SERVER.scriptIds.filter((id) => id !== curLang);
+
+      $('table-head').innerHTML = `<tr>
+        <th>${curKind === 'letter' ? 'Letter' : 'Word'}<span class="th-sub">Meaning &amp; sound</span></th>
+        <th>Orthographic (<code>p</code>)<span class="th-sub">Written spelling tokens</span></th>
+        <th>Voiced (<code>pv</code>)<span class="th-sub">Optional spoken form</span></th>
+        ${otherIds.map((id) => `<th>${esc(SERVER.rawScripts[id].name)}<span class="th-sub">Live output</span></th>`).join('')}
+        <th>Overrides<span class="th-sub">Exact spelling fix</span></th>
+        <th>Review<span class="th-sub">Confirm entry</span></th>
+      </tr>`;
+
+      $('table-body').innerHTML = visibleItems.map((r, idx) => {
+        const it = r.eff;
+        const pack = SERVER.packs[curLang];
+        const cls = [
+          idx === activeRowIdx ? 'is-active' : '',
+          it.dirty ? 'is-dirty' : '',
+          r.confirmed ? 'is-confirmed' : '',
+        ].filter(Boolean).join(' ');
+        const sub = curKind === 'word'
+          ? `${esc(it.meaning)} · <span class="mono">${esc(it.sound)}</span>`
+          : `${esc(it.subgroup)} · <span class="mono">${esc(it.sound)}</span>${it.ipa ? ` ${esc(it.ipa)}` : ''}`;
+        const badHtml = r.badTokens.length
+          ? `<div class="bad-toks">Unknown: ${r.badTokens.map(esc).join(', ')}</div>` : '';
+        const badPvHtml = r.badPvTokens.length
+          ? `<div class="bad-toks">Unknown: ${r.badPvTokens.map(esc).join(', ')}</div>` : '';
+        const rtHtml = r.ownMismatch
+          ? `<div class="bad-toks" style="color:var(--warn)">Round-trip → ${esc(r.ownOut)}</div>` : '';
+        const colHtml = r.hasCollision ? ' <span class="flag flag-diff" title="Collides with another standalone letter in a target script">collision</span>' : '';
+
+        const genCells = otherIds.map((tid) => {
+          const sc = compiledActive[tid];
+          const out = r.outputs[tid];
+          const vOut = r.voicedOutputs && r.voicedOutputs[tid];
+          return `<td>${formatGenCell(sc, out, vOut)}</td>`;
+        }).join('');
+
+        const ovHtml = otherIds.map((tid) => {
+          const val = (it.overrides && it.overrides[tid]) || '';
+          return `<div class="ov-row"><span>${esc(tid.slice(0, 3))}</span>`
+            + `<input type="text" data-ov="${esc(tid)}" data-text="${esc(it.text)}" value="${esc(val)}" placeholder="exact override" class="${val ? 'has-val' : ''}" dir="${esc(compiledActive[tid].dir || 'ltr')}"></div>`;
+        }).join('');
+
+        return `<tr class="${cls}" data-ridx="${idx}" data-key="${esc(it.text)}">
+          <td>
+            <div class="native" lang="${esc(pack.htmlLang)}">${esc(it.text)}${colHtml}</div>
+            <div class="sub">${sub}</div>
+            ${rtHtml}
+          </td>
+          <td>
+            <input type="text" class="cell-input mono${r.badTokens.length ? ' invalid' : ''}" data-p="${esc(it.text)}" value="${esc(it.p)}" spellcheck="false" autocomplete="off">
+            ${badHtml}
+          </td>
+          <td>
+            <input type="text" class="cell-input mono${r.badPvTokens.length ? ' invalid' : ''}" data-pv="${esc(it.text)}" value="${esc(it.pv)}" placeholder="optional voiced" spellcheck="false" autocomplete="off">
+            ${badPvHtml}
+          </td>
+          ${genCells}
+          <td><div class="ov-stack">${ovHtml}</div></td>
+          <td><button type="button" class="confirm-btn${r.confirmed ? ' on' : ''}" data-confirm="${idx}">${r.confirmed ? '✓ Confirmed' : 'Confirm'}</button></td>
+        </tr>`;
+      }).join('') || `<tr><td colspan="${otherIds.length + 5}"><div class="empty-state"><p>No ${curKind === 'letter' ? 'letters' : 'words'} match the current filter or search.</p><button type="button" class="btn btn-sm" id="btn-reset-filters">Show all entries</button></div></td></tr>`;
+    }
+
+    function setContentEdit(kind, text, patch) {
+      const k = itemKey(curLang, kind, text);
+      const pack = SERVER.packs[curLang];
+      const baseList = kind === 'letter' ? pack.letters : pack.words;
+      const base = baseList.find((x) => x.text === text);
+      const cur = contentEdits.get(k) || { lang: curLang, kind, text };
+      const next = { ...cur, ...patch };
+      // Drop edit if it equals base again
+      const sameP = !('p' in next) || next.p.trim().replace(/\s+/g, ' ') === (base.p || '').trim().replace(/\s+/g, ' ');
+      const samePv = !('pv' in next) || String(next.pv || '').trim().replace(/\s+/g, ' ') === String(base.pv || '').trim().replace(/\s+/g, ' ');
+      const cleanOv = (o) => JSON.stringify(Object.keys(o || {}).sort().reduce((a, key) => { if (o[key] && String(o[key]).trim()) a[key] = String(o[key]).trim(); return a; }, {}));
+      const sameOv = !('overrides' in next) || cleanOv(next.overrides) === cleanOv(base.overrides);
+      if (sameP && samePv && sameOv) contentEdits.delete(k);
+      else contentEdits.set(k, next);
+      updatePendingBadge();
+    }
+
+    async function persistConfirm(eff, confirmOn) {
+      const k = itemKey(curLang, eff.kind, eff.text);
+      const update = {};
+      if (confirmOn) {
+        const rec = { hash: computeItemHash(eff, curLang, compiledActive), at: new Date().toISOString() };
+        reviewLog[k] = rec;
+        update[k] = rec;
+      } else {
+        delete reviewLog[k];
+        update[k] = null;
+      }
+      try {
+        await fetch('/api/review', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ updates: update }),
+        });
+      } catch (_) {}
+    }
+
+    // --- Phoneme Palette ---
+    function renderPalette() {
+      const groups = { vowel: [], consonant: [], sign: [], control: [], boundary: [] };
+      for (const [tok, meta] of Object.entries(PHONEMES)) {
+        (groups[meta.kind] || (groups[meta.kind] = [])).push([tok, meta]);
+      }
+      $('palette-body').innerHTML = Object.entries(groups).map(([kind, list]) => {
+        if (!list.length) return '';
+        return `<div class="pal-group"><h3>${esc(kind)} (${list.length})</h3><div class="pal-tokens">`
+          + list.map(([tok, meta]) => {
+            const fb = meta.fallback ? ` · fallback: ${meta.fallback.join(' → ')}` : '';
+            return `<button type="button" class="tok-btn" data-ins="${esc(tok)}" title="${esc(meta.ex + fb)}"><code>${esc(tok)}</code><small>${esc(meta.ex)}</small></button>`;
+          }).join('') + '</div></div>';
+      }).join('');
+    }
+
+    // --- Live script.js Blast Radius Tuner ---
+    function initTunerSelect() {
+      $('tuner-script-select').innerHTML = SERVER.scriptIds
+        .map((id) => `<option value="${esc(id)}">${esc(SERVER.packs[id].name)} (${esc(SERVER.rawScripts[id].name)})</option>`)
+        .join('');
+      if (!tunerScriptId || !SERVER.rawScripts[tunerScriptId]) tunerScriptId = SERVER.scriptIds[0];
+      $('tuner-script-select').value = tunerScriptId;
+    }
+
+    function getTunerDraft(id) {
+      if (!draftScripts[id]) {
+        const src = queuedScripts[id] || SERVER.rawScripts[id];
+        draftScripts[id] = { rules: deepClone(src.rules || {}), approx: deepClone(src.approx || {}) };
+      }
+      return draftScripts[id];
+    }
+
+    function renderTuner() {
+      const id = tunerScriptId;
+      const baseRaw = SERVER.rawScripts[id];
+      const draft = getTunerDraft(id);
+      const isAbugida = baseRaw.type === 'abugida';
+      const approxEntries = Object.entries(draft.approx || {}).filter(([k]) => k !== 'matras');
+      const matraEntries = isAbugida ? Object.entries((draft.approx && draft.approx.matras) || {}) : [];
+
+      const rulesHtml = isAbugida ? `
+        <div class="tuner-row">
+          <label>Virama <input type="text" id="tn-virama" value="${esc(draft.rules.virama || '')}" style="width:52px"></label>
+          <label><input type="checkbox" id="tn-suppress" ${draft.rules.suppressFinalVirama ? 'checked' : ''}> suppressFinalVirama</label>
+        </div>
+        <div class="tuner-row">
+          <label style="width:100%">autoChilluEnd (<code>true</code>/<code>false</code> or tokens)
+            <input type="text" id="tn-chillu" style="width:100%;margin-top:3px" value="${esc(Array.isArray(draft.rules.autoChilluEnd) ? draft.rules.autoChilluEnd.join(' ') : String(!!draft.rules.autoChilluEnd))}">
+          </label>
+        </div>` : '<div class="sub" style="margin-bottom:8px">Alphabet script — no abugida virama/chillu rules.</div>';
+
+      const kvList = (entries, scope) => entries.map(([k, v], i) => `
+        <div class="tuner-kv">
+          <input type="text" class="mono" data-tk="${scope}" data-oi="${i}" data-oldk="${esc(k)}" value="${esc(k)}" placeholder="token">
+          <input type="text" data-tv="${scope}" data-oldk="${esc(k)}" value="${esc(v)}" placeholder="glyph">
+          <button type="button" class="btn btn-sm" data-tdel="${scope}" data-oldk="${esc(k)}" title="Remove">×</button>
+        </div>`).join('');
+
+      $('tuner-controls').innerHTML = `
+        <div style="margin-bottom:10px"><strong>Rules</strong>${rulesHtml}</div>
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+            <strong>approx</strong>
+            <button type="button" class="btn btn-sm" data-tadd="root">+ Add</button>
+          </div>
+          ${kvList(approxEntries, 'root') || '<div class="sub" style="margin-bottom:6px">None.</div>'}
+        </div>
+        ${isAbugida ? `<div style="margin-top:10px">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:5px">
+            <strong>approx.matras</strong>
+            <button type="button" class="btn btn-sm" data-tadd="matras">+ Add</button>
+          </div>
+          ${kvList(matraEntries, 'matras') || '<div class="sub">None.</div>'}
+        </div>` : ''}
+      `;
+      updateBlastRadius();
+    }
+
+    function updateBlastRadius() {
+      recompileScripts();
+      const id = tunerScriptId;
+      const baseSc = compiledBase[id];
+      const nextSc = compiledActive[id];
+      const diffs = [];
+      for (const entry of SERVER.langs) {
+        const lid = entry.id;
+        const pack = SERVER.packs[lid];
+        for (const list of [pack.letters, pack.words]) {
+          for (const raw of list) {
+            const eff = effectiveItem(lid, raw);
+            const opts = eff.kind === 'letter' && eff.combining ? { form: 'matra', sourceLang: lid } : { sourceLang: lid };
+            if (eff.p && !(eff.overrides && eff.overrides[id])) {
+              const before = ENGINE.transliterate(eff.p, baseSc, opts).text;
+              const after = ENGINE.transliterate(eff.p, nextSc, opts).text;
+              if (before !== after) diffs.push({ lid, kind: eff.kind, text: eff.text, before, after });
+            }
+            if (eff.pv && String(eff.pv).trim()) {
+              const beforeV = ENGINE.transliterate(eff.pv, baseSc, opts).text;
+              const afterV = ENGINE.transliterate(eff.pv, nextSc, opts).text;
+              if (beforeV !== afterV) diffs.push({ lid, kind: `${eff.kind} (pv)`, text: eff.text, before: beforeV, after: afterV });
+            }
+          }
+        }
+      }
+      const changedJson = JSON.stringify(draftScripts[id]) !== JSON.stringify({ rules: SERVER.rawScripts[id].rules || {}, approx: SERVER.rawScripts[id].approx || {} });
+      $('tuner-queue').disabled = !changedJson;
+      $('blast-summary').textContent = `${diffs.length} entr${diffs.length === 1 ? 'y' : 'ies'} changed across all packs vs saved script.js`;
+      $('blast-list').innerHTML = diffs.length
+        ? diffs.slice(0, 200).map((d) => `
+          <div class="blast-item">
+            <span class="sub">${esc(d.lid)} · ${esc(d.kind)}</span>
+            <span><strong>${esc(d.text)}</strong> <span class="blast-before">${esc(d.before)}</span> → <span class="blast-after">${esc(d.after)}</span></span>
+            <span class="sub mono">${esc(d.lid === id ? 'own' : 'bridge')}</span>
+          </div>`).join('')
+          + (diffs.length > 200 ? `<div class="blast-note">Showing first 200 of ${diffs.length} changed entries.</div>` : '')
+        : '<div class="sub" style="padding:14px">No output changes yet. Tweak a rule or approximation on the left to preview its blast radius.</div>';
+      renderTable();
+    }
+
+    // --- Modals: Review Changes / Diff ---
+    function buildPayload() {
+      return {
+        contentEdits: [...contentEdits.values()],
+        scriptEdits: queuedScripts,
+        review: reviewLog,
+      };
+    }
+
+    async function openDiffModal() {
+      const modal = $('diff-modal');
+      const body = $('diff-body');
+      body.innerHTML = '<div class="sub">Computing surgical diff…</div>';
+      modal.hidden = false;
+      try {
+        const res = await fetch('/api/diff', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildPayload()),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to compute diff');
+        if (!data.changes.length) {
+          body.innerHTML = '<div class="note-box">No disk changes to apply.</div>';
+          $('diff-save').disabled = true;
+          return;
+        }
+        $('diff-save').disabled = false;
+        body.innerHTML = data.changes.map((c) => {
+          const isContent = c.file.endsWith('content.js');
+          const m = /^(letter|word) "([\s\S]*)"$/.exec(c.label);
+          const langMatch = /^languages\/([^/]+)\//.exec(c.file);
+          let discardBtn = '';
+          if (isContent && m && langMatch && contentEdits.has(itemKey(langMatch[1], m[1], m[2]))) {
+            discardBtn = `<button type="button" class="btn btn-sm" data-discard-content="${esc(itemKey(langMatch[1], m[1], m[2]))}">Discard</button>`;
+          } else if (c.file.endsWith('script.js') && langMatch && queuedScripts[langMatch[1]]) {
+            discardBtn = `<button type="button" class="btn btn-sm" data-discard-script="${esc(langMatch[1])}">Discard</button>`;
+          }
+          return `<div class="diff-item">
+            <div class="diff-head"><span>${esc(c.file)} — ${esc(c.label)}</span>${discardBtn}</div>
+            <div class="diff-line diff-before">− ${esc(c.before)}</div>
+            <div class="diff-line diff-after">+ ${esc(c.after)}</div>
+          </div>`;
+        }).join('');
+      } catch (err) {
+        body.innerHTML = `<div class="note-box" style="color:var(--err)">Error: ${esc(err.message)}</div>`;
+        $('diff-save').disabled = true;
+      }
+    }
+
+    async function saveToDisk() {
+      $('diff-save').disabled = true;
+      try {
+        const res = await fetch('/api/save', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildPayload()),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Save failed');
+        SERVER = data.state;
+        reviewLog = SERVER.review || {};
+        contentEdits.clear();
+        queuedScripts = {};
+        draftScripts = {};
+        recompileScripts();
+        updatePendingBadge();
+        renderTable();
+        if (!$('tuner-panel').hidden) renderTuner();
+        $('diff-modal').hidden = true;
+        toast(`Saved ${data.changeCount} change(s) across ${data.savedFiles.length} file(s).`);
+      } catch (err) {
+        toast(`Save aborted: ${err.message}`);
+        $('diff-save').disabled = false;
+      }
+    }
+
+    // --- Event wiring ---
+    function bindEvents() {
+      $('lang-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-lang]');
+        if (!b) return;
+        curLang = b.dataset.lang;
+        activeRowIdx = 0;
+        renderLangTabs();
+        renderTable();
+      });
+      $('kind-tabs').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-kind]');
+        if (!b) return;
+        curKind = b.dataset.kind;
+        activeRowIdx = 0;
+        $('kind-tabs').querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+        renderTable();
+      });
+      $('statusbar').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-jump-filter]');
+        if (!b) return;
+        curFilter = b.dataset.jumpFilter;
+        activeRowIdx = 0;
+        renderTable();
+      });
+      $('table-body').addEventListener('click', (e) => {
+        if (e.target.id === 'btn-reset-filters') {
+          curFilter = 'all';
+          $('search-input').value = '';
+          activeRowIdx = 0;
+          renderTable();
+        }
+      });
+      $('filter-chips').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-filter]');
+        if (!b) return;
+        curFilter = b.dataset.filter;
+        activeRowIdx = 0;
+        renderTable();
+      });
+      $('search-input').addEventListener('input', () => { activeRowIdx = 0; renderTable(); });
+
+      $('table-body').addEventListener('focusin', (e) => {
+        const tr = e.target.closest('tr[data-ridx]');
+        if (tr) {
+          activeRowIdx = Number(tr.dataset.ridx);
+          $('table-body').querySelectorAll('tr.is-active').forEach((r) => r.classList.remove('is-active'));
+          tr.classList.add('is-active');
+        }
+        if (e.target.matches('input[data-p], input[data-pv]')) {
+          lastFocusedInput = e.target;
+          updatePaletteTarget();
+        }
+      });
+      $('table-body').addEventListener('input', (e) => {
+        if (e.target.matches('input[data-p]')) {
+          const text = e.target.dataset.p;
+          setContentEdit(curKind, text, { p: e.target.value });
+          renderRowInline(e.target.closest('tr'), text);
+        } else if (e.target.matches('input[data-pv]')) {
+          const text = e.target.dataset.pv;
+          setContentEdit(curKind, text, { pv: e.target.value });
+          renderRowInline(e.target.closest('tr'), text);
+        } else if (e.target.matches('input[data-ov]')) {
+          const text = e.target.dataset.text;
+          const tid = e.target.dataset.ov;
+          const pack = SERVER.packs[curLang];
+          const base = (curKind === 'letter' ? pack.letters : pack.words).find((x) => x.text === text);
+          const cur = effectiveItem(curLang, base);
+          const nextOv = { ...(cur.overrides || {}) };
+          if (e.target.value.trim()) nextOv[tid] = e.target.value;
+          else delete nextOv[tid];
+          setContentEdit(curKind, text, { overrides: nextOv });
+          e.target.classList.toggle('has-val', !!e.target.value.trim());
+          renderRowInline(e.target.closest('tr'), text);
+        }
+      });
+      $('table-body').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-confirm]');
+        if (!btn) return;
+        const idx = Number(btn.dataset.confirm);
+        const row = visibleItems[idx];
+        if (!row) return;
+        const nextOn = !row.confirmed;
+        persistConfirm(row.eff, nextOn);
+        renderTable();
+      });
+
+      const syncToolBtn = (btnId, panelId) => {
+        const open = !$(panelId).hidden;
+        $(btnId).classList.toggle('is-open', open);
+        $(btnId).setAttribute('aria-pressed', String(open));
+      };
+      $('btn-palette').addEventListener('click', () => {
+        $('palette-panel').hidden = !$('palette-panel').hidden;
+        syncToolBtn('btn-palette', 'palette-panel');
+        updatePaletteTarget();
+      });
+      $('palette-close').addEventListener('click', () => {
+        $('palette-panel').hidden = true;
+        syncToolBtn('btn-palette', 'palette-panel');
+      });
+      $('palette-body').addEventListener('click', (e) => {
+        const b = e.target.closest('[data-ins]');
+        if (!b) return;
+        const tok = b.dataset.ins;
+        let inp = lastFocusedInput && lastFocusedInput.isConnected ? lastFocusedInput : null;
+        if (!inp) {
+          const tr = $('table-body').querySelector(`tr[data-ridx="${activeRowIdx}"]`);
+          inp = tr && tr.querySelector('input[data-p]');
+        }
+        if (!inp) return;
+        const start = inp.selectionStart ?? inp.value.length;
+        const end = inp.selectionEnd ?? inp.value.length;
+        const before = inp.value.slice(0, start);
+        const after = inp.value.slice(end);
+        const padL = before && !/\s$/.test(before) ? ' ' : '';
+        const padR = after && !/^\s/.test(after) ? ' ' : '';
+        inp.value = `${before}${padL}${tok}${padR}${after}`;
+        inp.focus();
+        const pos = before.length + padL.length + tok.length;
+        inp.setSelectionRange(pos, pos);
+        inp.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+
+      $('btn-tuner').addEventListener('click', () => {
+        $('tuner-panel').hidden = !$('tuner-panel').hidden;
+        syncToolBtn('btn-tuner', 'tuner-panel');
+        if (!$('tuner-panel').hidden) renderTuner();
+      });
+      $('tuner-close').addEventListener('click', () => {
+        $('tuner-panel').hidden = true;
+        syncToolBtn('btn-tuner', 'tuner-panel');
+      });
+      $('tuner-script-select').addEventListener('change', (e) => { tunerScriptId = e.target.value; renderTuner(); });
+      $('tuner-reset').addEventListener('click', () => {
+        delete draftScripts[tunerScriptId];
+        delete queuedScripts[tunerScriptId];
+        updatePendingBadge();
+        renderTuner();
+      });
+      $('tuner-queue').addEventListener('click', () => {
+        queuedScripts[tunerScriptId] = deepClone(draftScripts[tunerScriptId]);
+        updatePendingBadge();
+        toast(`Queued script.js edit for ${tunerScriptId}.`);
+      });
+      $('tuner-controls').addEventListener('input', (e) => {
+        const draft = getTunerDraft(tunerScriptId);
+        if (e.target.id === 'tn-virama') { draft.rules.virama = e.target.value; updateBlastRadius(); }
+        else if (e.target.id === 'tn-suppress') { draft.rules.suppressFinalVirama = e.target.checked; updateBlastRadius(); }
+        else if (e.target.id === 'tn-chillu') {
+          const v = e.target.value.trim();
+          if (v === 'true') draft.rules.autoChilluEnd = true;
+          else if (v === 'false' || !v) draft.rules.autoChilluEnd = false;
+          else draft.rules.autoChilluEnd = v.split(/\s+/);
+          updateBlastRadius();
+        } else if (e.target.dataset.tv) {
+          const scope = e.target.dataset.tv;
+          const k = e.target.dataset.oldk;
+          if (scope === 'matras') {
+            draft.approx.matras = draft.approx.matras || {};
+            draft.approx.matras[k] = e.target.value;
+          } else draft.approx[k] = e.target.value;
+          updateBlastRadius();
+        }
+      });
+      $('tuner-controls').addEventListener('change', (e) => {
+        if (!e.target.dataset.tk) return;
+        const draft = getTunerDraft(tunerScriptId);
+        const scope = e.target.dataset.tk;
+        const oldK = e.target.dataset.oldk;
+        const newK = e.target.value.trim();
+        const target = scope === 'matras' ? (draft.approx.matras = draft.approx.matras || {}) : draft.approx;
+        if (newK && newK !== oldK) {
+          target[newK] = target[oldK] || '';
+          delete target[oldK];
+          renderTuner();
+        }
+      });
+      $('tuner-controls').addEventListener('click', (e) => {
+        const add = e.target.closest('[data-tadd]');
+        if (add) {
+          const draft = getTunerDraft(tunerScriptId);
+          const scope = add.dataset.tadd;
+          const target = scope === 'matras' ? (draft.approx.matras = draft.approx.matras || {}) : draft.approx;
+          target['new_tok'] = '';
+          renderTuner();
+          return;
+        }
+        const del = e.target.closest('[data-tdel]');
+        if (del) {
+          const draft = getTunerDraft(tunerScriptId);
+          const scope = del.dataset.tdel;
+          const k = del.dataset.oldk;
+          const target = scope === 'matras' ? draft.approx.matras : draft.approx;
+          if (target) delete target[k];
+          if (scope === 'matras' && target && !Object.keys(target).length) delete draft.approx.matras;
+          renderTuner();
+        }
+      });
+
+      $('btn-review-changes').addEventListener('click', openDiffModal);
+      $('diff-close').addEventListener('click', () => { $('diff-modal').hidden = true; });
+      $('diff-cancel').addEventListener('click', () => { $('diff-modal').hidden = true; });
+      $('diff-discard-all').addEventListener('click', () => {
+        contentEdits.clear();
+        queuedScripts = {};
+        draftScripts = {};
+        recompileScripts();
+        updatePendingBadge();
+        renderTable();
+        $('diff-modal').hidden = true;
+        toast('All pending changes discarded.');
+      });
+      $('diff-body').addEventListener('click', (e) => {
+        const dc = e.target.closest('[data-discard-content]');
+        if (dc) {
+          contentEdits.delete(dc.dataset.discardContent);
+          updatePendingBadge(); renderTable(); openDiffModal();
+          return;
+        }
+        const ds = e.target.closest('[data-discard-script]');
+        if (ds) {
+          delete queuedScripts[ds.dataset.discardScript];
+          delete draftScripts[ds.dataset.discardScript];
+          recompileScripts(); updatePendingBadge(); renderTable(); openDiffModal();
+        }
+      });
+      $('diff-save').addEventListener('click', saveToDisk);
+
+      $('btn-theme').addEventListener('click', () => {
+        const next = document.documentElement.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyThemeIcon(next);
+        try { localStorage.setItem('translit-studio-theme', next); } catch (_) {}
+      });
+
+      document.addEventListener('keydown', (e) => {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
+          e.preventDefault();
+          if (pendingCount() > 0) openDiffModal();
+          else toast('No pending changes to save.');
+          return;
+        }
+        if (e.key === 'Escape') {
+          $('diff-modal').hidden = true;
+          return;
+        }
+        const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName);
+        if (typing || !$('diff-modal').hidden) return;
+        if (e.key === 'j' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          if (activeRowIdx < visibleItems.length - 1) { activeRowIdx++; highlightActiveRow(); }
+        } else if (e.key === 'k' || e.key === 'ArrowUp') {
+          e.preventDefault();
+          if (activeRowIdx > 0) { activeRowIdx--; highlightActiveRow(); }
+        } else if (e.key === 'c') {
+          const row = visibleItems[activeRowIdx];
+          if (!row) return;
+          e.preventDefault();
+          persistConfirm(row.eff, true);
+          if (activeRowIdx < visibleItems.length - 1) activeRowIdx++;
+          renderTable();
+          highlightActiveRow();
+        }
+      });
+    }
+
+    function highlightActiveRow() {
+      $('table-body').querySelectorAll('tr.is-active').forEach((r) => r.classList.remove('is-active'));
+      const tr = $('table-body').querySelector(`tr[data-ridx="${activeRowIdx}"]`);
+      if (tr) { tr.classList.add('is-active'); tr.scrollIntoView({ block: 'nearest' }); }
+    }
+
+    // Fast inline update while typing so the input never loses focus or caret position
+    function renderRowInline(tr, text) {
+      if (!tr) return;
+      const analysis = getPackAnalysis(curLang);
+      renderStatusBar(analysis);
+      const list = curKind === 'letter' ? analysis.letters : analysis.words;
+      const row = list.find((x) => x.eff.text === text);
+      if (!row) return;
+      const vi = visibleItems.findIndex((x) => x.eff.text === text);
+      if (vi >= 0) visibleItems[vi] = row;
+      tr.classList.toggle('is-dirty', row.eff.dirty);
+      tr.classList.toggle('is-confirmed', row.confirmed);
+      const nativeCell = tr.children[0];
+      const nativeDiv = nativeCell.querySelector('.native');
+      if (nativeDiv) {
+        const oldCol = nativeDiv.querySelector('.flag-diff');
+        if (row.hasCollision && !oldCol) {
+          nativeDiv.insertAdjacentHTML('beforeend', ' <span class="flag flag-diff" title="Collides with another standalone letter in a target script">collision</span>');
+        } else if (!row.hasCollision && oldCol) {
+          oldCol.remove();
+        }
+      }
+      let rtEl = nativeCell.querySelector('.bad-toks');
+      if (row.ownMismatch) {
+        if (!rtEl) {
+          rtEl = document.createElement('div');
+          rtEl.className = 'bad-toks';
+          rtEl.style.color = 'var(--warn)';
+          nativeCell.appendChild(rtEl);
+        }
+        rtEl.textContent = `Round-trip → ${row.ownOut}`;
+      } else if (rtEl) {
+        rtEl.remove();
+      }
+      const pInp = tr.querySelector('input[data-p]');
+      if (pInp) pInp.classList.toggle('invalid', row.badTokens.length > 0);
+      const pCell = tr.children[1];
+      let bad = pCell.querySelector('.bad-toks');
+      if (row.badTokens.length) {
+        if (!bad) { bad = document.createElement('div'); bad.className = 'bad-toks'; pCell.appendChild(bad); }
+        bad.textContent = `Unknown: ${row.badTokens.join(', ')}`;
+      } else if (bad) bad.remove();
+      const pvInp = tr.querySelector('input[data-pv]');
+      if (pvInp) pvInp.classList.toggle('invalid', row.badPvTokens.length > 0);
+      const pvCell = tr.children[2];
+      let badPv = pvCell.querySelector('.bad-toks');
+      if (row.badPvTokens.length) {
+        if (!badPv) { badPv = document.createElement('div'); badPv.className = 'bad-toks'; pvCell.appendChild(badPv); }
+        badPv.textContent = `Unknown: ${row.badPvTokens.join(', ')}`;
+      } else if (badPv) badPv.remove();
+      const otherIds = SERVER.scriptIds.filter((id) => id !== curLang);
+      otherIds.forEach((tid, i) => {
+        const sc = compiledActive[tid];
+        const out = row.outputs[tid];
+        const vOut = row.voicedOutputs && row.voicedOutputs[tid];
+        const td = tr.children[3 + i];
+        if (!td) return;
+        td.innerHTML = formatGenCell(sc, out, vOut);
+      });
+      const cbtn = tr.querySelector('.confirm-btn');
+      if (cbtn) {
+        cbtn.classList.toggle('on', row.confirmed);
+        cbtn.textContent = row.confirmed ? '✓ Confirmed' : 'Confirm';
+      }
+      renderFilters(list);
+    }
+
+    function renderLangTabs() {
+      $('lang-tabs').innerHTML = SERVER.langs.map((l) =>
+        `<button type="button" data-lang="${esc(l.id)}" class="${l.id === curLang ? 'active' : ''}">${esc(l.name)}</button>`
+      ).join('');
+    }
+
+    async function init() {
+      const savedTheme = (() => {
+        try { return localStorage.getItem('translit-studio-theme') || localStorage.getItem('lipishala-theme'); }
+        catch (_) { return null; }
+      })();
+      const dark = savedTheme ? savedTheme === 'dark' : (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+      applyThemeIcon(dark ? 'dark' : 'light');
+
+      const res = await fetch('/api/state');
+      SERVER = await res.json();
+      reviewLog = SERVER.review || {};
+      curLang = SERVER.langs[0] ? SERVER.langs[0].id : '';
+      recompileScripts();
+      initTunerSelect();
+      renderLangTabs();
+      renderPalette();
+      bindEvents();
+      updatePendingBadge();
+      renderTable();
+    }
+
+    init().catch((err) => {
+      document.body.innerHTML = `<p style="padding:20px;color:red">Failed to start Translit Studio: ${esc(err.message)}</p>`;
+    });
+  })();
+  </script>
+</body>
+</html>
