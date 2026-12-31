@@ -1741,7 +1741,7 @@ function markPenDetected() {
 function hideStylusCursor() {
   if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = 0; }
   hoverRect = null;
-  if (stylusCursorEl) stylusCursorEl.classList.remove('visible', 'eraser-press');
+  if (stylusCursorEl) stylusCursorEl.classList.remove('visible', 'eraser', 'eraser-press');
 }
 // Some tablets stop sending pen hover events when the stylus lifts away instead of firing pointerleave.
 function scheduleHoverHide() {
