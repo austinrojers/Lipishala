@@ -352,6 +352,7 @@ const WORDS = (CONTENT.words || []).map((w) => {
     letterIdx: [], // letters needed to read the word (filled in by the learning-path section)
   };
 });
+const WORD_INDEX = new Map(WORDS.map((w, i) => [w.text, i]));
 
 function refreshBridgeData() {
   syncTextVars();
@@ -649,6 +650,7 @@ function defaultState() {
     },
     cards: {}, // letterIdx → see newCard()
     writing: {}, // letterIdx → see newWriting()
+    wordWriting: {}, // wordIdx → see newWriting() (word practice scores)
     mixups: {}, // 'a_b' (letter indices, a < b) → times the two letters were confused (1–99)
     sessionDone: { day: 0, review: false, write: false, lookAlike: false }, // today's session steps
   };
@@ -685,6 +687,7 @@ const snapNewLimit = (v) =>
 // In-memory state → plain object for localStorage / backup files
 function toSaved(st) {
   const byLetter = (obj) => Object.fromEntries(Object.entries(obj).map(([i, v]) => [ITEMS[i].ch, v]));
+  const byWord = (obj) => Object.fromEntries(Object.entries(obj).map(([i, v]) => [WORDS[i] ? WORDS[i].text : i, v]));
   const mixups = Object.fromEntries(Object.entries(st.mixups).map(([key, n]) => {
     const [a, b] = key.split('_').map(Number);
     return [`${ITEMS[a].ch}|${ITEMS[b].ch}`, n];
@@ -696,6 +699,7 @@ function toSaved(st) {
     ...st,
     cards: byLetter(st.cards),
     writing: byLetter(st.writing),
+    wordWriting: byWord(st.wordWriting || {}),
     mixups,
   };
 }
@@ -770,6 +774,17 @@ function fromSaved(raw) {
       bestTrace: clampInt(w.bestTrace, 0, 100, 0),
       lastTrace: clampInt(w.lastTrace, 0, 100, 0),
       bestMemory: clampInt(w.bestMemory, 0, 100, 0),
+    };
+  }
+  for (const [text, w] of Object.entries(raw.wordWriting || {})) {
+    const i = WORD_INDEX.get(text);
+    if (i === undefined || !w || typeof w !== 'object') continue;
+    st.wordWriting[i] = {
+      attempts: clampInt(w.attempts, 0, 1e6, 0),
+      bestTrace: clampInt(w.bestTrace, 0, 100, 0),
+      lastTrace: clampInt(w.lastTrace, 0, 100, 0),
+      bestMemory: clampInt(w.bestMemory, 0, 100, 0),
+      practiced: asBool(w.practiced, false),
     };
   }
   for (const [pair, n] of Object.entries(raw.mixups || {})) {
@@ -857,6 +872,14 @@ function getWriting(idx) {
 }
 const bestTrace = (idx) => (state.writing[idx] ? state.writing[idx].bestTrace : 0);
 const bestMemory = (idx) => (state.writing[idx] ? state.writing[idx].bestMemory : 0);
+function newWordWriting() {
+  return { ...newWriting(), practiced: false };
+}
+function getWordWriting(idx) {
+  return state.wordWriting[idx] || (state.wordWriting[idx] = newWordWriting());
+}
+const bestWordTrace = (idx) => (state.wordWriting[idx] ? state.wordWriting[idx].bestTrace : 0);
+const bestWordMemory = (idx) => (state.wordWriting[idx] ? state.wordWriting[idx].bestMemory : 0);
 
 let _toastTimer = 0;
 const toastEl = $('toast');
@@ -973,6 +996,8 @@ function snapNow(overrides) {
     sub: curWordsSub(),
     quizView: curQuizView(),
     traceIdx: traceIdx,
+    padKind: padKind,
+    wordIdx: padKind === 'word' ? wordIdx : 0,
     modal: isModalOpen(),
     scrollY: window.scrollY || 0,
   }, overrides || {});
@@ -998,7 +1023,8 @@ function navLabel(s) {
 }
 
 function sameNav(a, b) {
-  return a && b && a.tab === b.tab && a.sub === b.sub && a.quizView === b.quizView && !!a.modal === !!b.modal;
+  return a && b && a.tab === b.tab && a.sub === b.sub && a.quizView === b.quizView
+    && a.padKind === b.padKind && a.wordIdx === b.wordIdx && !!a.modal === !!b.modal;
 }
 
 function isRootSnap(s) {
@@ -1011,7 +1037,10 @@ function parseHash(raw) {
   if (modal) parts.pop();
   const tab = Object.prototype.hasOwnProperty.call(NAV_TAB_NAMES, parts[0]) ? parts[0] : 'home';
   const sub = tab === 'words' && parts[1] === 'rules' ? 'rules' : 'vocab';
-  return { isAppNav: 1, pos: 0, tab, sub, quizView: 'setup', traceIdx: traceIdx, modal, scrollY: 0 };
+  return {
+    isAppNav: 1, pos: 0, tab, sub, quizView: 'setup', traceIdx: traceIdx,
+    padKind: 'letter', wordIdx: 0, modal, scrollY: 0,
+  };
 }
 
 function updateBackBtn() {
@@ -1031,7 +1060,8 @@ function updateBackBtn() {
 
 function resetToHomeNav() {
   const homeSnap = {
-    isAppNav: 1, pos: 0, tab: 'home', sub: 'vocab', quizView: 'setup', traceIdx, modal: false, scrollY: 0,
+    isAppNav: 1, pos: 0, tab: 'home', sub: 'vocab', quizView: 'setup', traceIdx,
+    padKind: 'letter', wordIdx: 0, modal: false, scrollY: 0,
   };
   navStack = [homeSnap];
   navPos = 0;
@@ -1114,12 +1144,33 @@ function applyNav(s) {
 
     if (s.tab === 'words') setWordsSubtabDom(s.sub || 'vocab');
 
-    if (s.tab !== currentTab) {
-      switchTab(s.tab, { noPush: true, keepScroll: true });
+    const sWordIdx = typeof s.wordIdx === 'number' ? s.wordIdx : -1;
+    const sWantWord = s.tab === 'trace' && s.padKind === 'word' && sWordIdx >= 0 && sWordIdx < WORDS.length;
+    if (sWantWord) {
+      if (s.tab === currentTab) {
+        if (padKind !== 'word' || wordIdx !== sWordIdx) selectWordPad(sWordIdx, { noNav: true });
+      } else {
+        padKind = 'word';
+        wordIdx = sWordIdx;
+        syncPadKindDom();
+        resetPadSurface();
+        updateTraceMeta();
+        syncTraceModeUI();
+      }
+    } else if (s.tab === 'trace') {
+      if (typeof s.traceIdx === 'number' && (s.traceIdx !== traceIdx || padKind !== 'letter')) {
+        selectTraceGlyph(s.traceIdx);
+      } else if (padKind !== 'letter') {
+        padKind = 'letter';
+        syncPadKindDom();
+        resetPadSurface();
+        updateTraceMeta();
+        syncTraceModeUI();
+      }
     }
 
-    if (s.tab === 'trace' && typeof s.traceIdx === 'number' && s.traceIdx !== traceIdx) {
-      selectTraceGlyph(s.traceIdx);
+    if (s.tab !== currentTab) {
+      switchTab(s.tab, { noPush: true, keepScroll: true, keepPad: s.tab === 'trace' });
     }
 
     if (s.tab === 'quiz') {
@@ -1162,7 +1213,8 @@ function goBack() {
   const cur = navStack[navPos];
   if (cur && !isRootSnap(cur)) {
     const homeSnap = {
-      isAppNav: 1, pos: 0, tab: 'home', sub: 'vocab', quizView: 'setup', traceIdx, modal: false, scrollY: 0,
+      isAppNav: 1, pos: 0, tab: 'home', sub: 'vocab', quizView: 'setup', traceIdx,
+      padKind: 'letter', wordIdx: 0, modal: false, scrollY: 0,
     };
     navStack = [homeSnap];
     navPos = 0;
@@ -1205,6 +1257,13 @@ function initNavigation() {
 function switchTab(tab, opts) {
   const o = opts || {};
   const prevScroll = window.scrollY || 0;
+  if (!o.keepPad && padKind !== 'letter') {
+    padKind = 'letter';
+    syncPadKindDom();
+    resetPadSurface();
+    updateTraceMeta();
+    syncTraceModeUI();
+  }
   if (currentTab === 'trace' && tab !== 'trace') {
     stopReplay();
     setTraceTool('draw');
@@ -1227,7 +1286,7 @@ function switchTab(tab, opts) {
       renderTemplateCache(resized);
       if (!heatActive) redrawUserStrokes();
     });
-    renderTracePicker();
+    if (padKind === 'letter') renderTracePicker();
   }
   else if (tab === 'matrix') renderMatrix();
   else if (tab === 'words') renderWordsAndRules();
@@ -1517,6 +1576,8 @@ const heatImg = evalCtx.createImageData(DIST_GRID, DIST_GRID);
 
 let traceCat = 'all';
 let traceIdx = 0;
+let padKind = 'letter'; // 'letter' (Tracing Studio) or 'word' (word writing pad)
+let wordIdx = 0;
 let traceStrokes = [];
 let currentStroke = null;
 let traceDrawing = false;
@@ -1527,10 +1588,12 @@ const ERASER_DIAMETER_REF = 32; // px on the 340px reference stage
 const ERASER_CURSOR_SIZE = 26; // px, matches the white eraser CSS cursor
 let heatActive = false;
 let replayRaf = 0;
-let cachedCharIdx = -1;
+let cachedMaskKey = '';
 let tplCount = 0;
 let tplCacheKey = '';
 let tplShownKey = '';
+let stageW = 340;
+let stageH = 340;
 let stageSize = 340;
 let stageDpr = 1;
 let stageRect = null;
@@ -1553,25 +1616,32 @@ function getTraceFilteredItems() {
 
 function resizeTraceCanvas() {
   const rect = canvasStage.getBoundingClientRect();
-  const size = Math.max(220, Math.round(rect.width));
+  const w = Math.round(rect.width);
+  const h = Math.round(rect.height);
+  if (w < 40 || h < 40) return false;
   const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const target = Math.round(size * dpr);
-  let changed = size !== stageSize || dpr !== stageDpr || tplCanvas.width !== target;
-  stageSize = size;
+  const targetW = Math.round(w * dpr);
+  const targetH = Math.round(h * dpr);
+  let changed = w !== stageW || h !== stageH || dpr !== stageDpr
+    || tplCanvas.width !== targetW || tplCanvas.height !== targetH;
+  stageW = w;
+  stageH = h;
+  stageSize = Math.min(w, h);
   stageDpr = dpr;
   if (changed) {
     [tplCanvas, heatCanvas, drawCanvas].forEach((c) => {
-      c.width = target;
-      c.height = target;
+      c.width = targetW;
+      c.height = targetH;
     });
     tplCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     heatCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
     tplShownKey = '';
+    stageRect = null;
     if (heatActive) {
       evalCtx.putImageData(heatImg, 0, 0);
-      heatCtx.clearRect(0, 0, size, size);
-      heatCtx.drawImage(evalCanvas, 0, 0, size, size);
+      heatCtx.clearRect(0, 0, w, h);
+      heatCtx.drawImage(evalCanvas, 0, 0, w, h);
     }
   }
   return changed;
@@ -1660,12 +1730,67 @@ function drawTemplateGlyph(ctx, ch, dim, color) {
   return null;
 }
 
-function buildMaskForGlyph(idx) {
-  const n = DIST_GRID;
-  const ch = ITEMS[idx].ch;
-  evalCtx.clearRect(0, 0, n, n);
-  drawTemplateGlyph(evalCtx, ch, n, '#000');
+// Word guides use the language font: fitted to the wide pad, centred horizontally and vertically.
+function wordGuideMetrics(ctx, text, w, h) {
+  const ref = 100;
+  ctx.save();
+  ctx.font = `600 ${ref}px ${cachedFontTarget}`;
+  const m = ctx.measureText(text);
+  const asc = m.actualBoundingBoxAscent || ref * 0.72;
+  const desc = m.actualBoundingBoxDescent || ref * 0.24;
+  ctx.restore();
+  const widthRatio = m.width || ref;
+  const heightRatio = Math.max(ref * 0.5, asc + desc);
+  const fs = Math.min((w * 0.86) / widthRatio * ref, (h * 0.58) / heightRatio * ref);
+  return { fs: Math.max(8, fs), ascRatio: asc / ref, descRatio: desc / ref };
+}
 
+function drawWordGuide(ctx, text, w, h, color) {
+  if (!text) return;
+  const metrics = wordGuideMetrics(ctx, text, w, h);
+  const fs = metrics.fs;
+  const asc = fs * metrics.ascRatio;
+  const desc = fs * metrics.descRatio;
+  const y = h * 0.5 + (asc - desc) / 2;
+  ctx.save();
+  ctx.font = `600 ${fs}px ${cachedFontTarget}`;
+  ctx.fillStyle = color;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'alphabetic';
+  ctx.fillText(text, w * 0.5, y);
+  ctx.restore();
+}
+
+function drawWordGrid(ctx, w, h, color) {
+  const insetX = w * 0.04;
+  const insetY = h * 0.12;
+  const boxW = w - insetX * 2;
+  const boxH = h - insetY * 2;
+  ctx.save();
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1;
+  ctx.setLineDash([5, 6]);
+  ctx.beginPath();
+  ctx.moveTo(w * 0.5, insetY);
+  ctx.lineTo(w * 0.5, h - insetY);
+  ctx.moveTo(insetX, h * 0.30);
+  ctx.lineTo(w - insetX, h * 0.30);
+  ctx.moveTo(insetX, h * 0.70);
+  ctx.lineTo(w - insetX, h * 0.70);
+  ctx.stroke();
+  ctx.setLineDash([]);
+  if (typeof ctx.roundRect === 'function') {
+    ctx.beginPath();
+    ctx.roundRect(insetX, insetY, boxW, boxH, Math.min(w, h) * 0.07);
+    ctx.stroke();
+  } else {
+    ctx.strokeRect(insetX, insetY, boxW, boxH);
+  }
+  ctx.restore();
+}
+
+function captureMaskFromEval() {
+  const n = DIST_GRID;
   const img = evalCtx.getImageData(0, 0, n, n).data;
   let count = 0;
   for (let i = 0; i < GRID_LEN; i++) {
@@ -1675,66 +1800,115 @@ function buildMaskForGlyph(idx) {
   }
   tplCount = count;
   computeChamferDist(tplMask, tplDist);
-  cachedCharIdx = idx;
+}
+
+function buildMaskForGlyph(idx) {
+  const n = DIST_GRID;
+  const ch = ITEMS[idx].ch;
+  evalCtx.setTransform(1, 0, 0, 1, 0, 0);
+  evalCtx.clearRect(0, 0, n, n);
+  drawTemplateGlyph(evalCtx, ch, n, '#000');
+  captureMaskFromEval();
+}
+
+function buildMaskForWord(idx) {
+  const n = DIST_GRID;
+  const word = WORDS[idx];
+  evalCtx.setTransform(1, 0, 0, 1, 0, 0);
+  evalCtx.clearRect(0, 0, n, n);
+  if (word) {
+    evalCtx.save();
+    evalCtx.scale(n / Math.max(1, stageW), n / Math.max(1, stageH));
+    drawWordGuide(evalCtx, word.text, stageW, stageH, '#000');
+    evalCtx.restore();
+  }
+  captureMaskFromEval();
+}
+
+function currentMaskKey() {
+  if (padKind === 'word') return `w:${wordIdx}:${stageW}x${stageH}`;
+  return `l:${traceIdx}`;
+}
+
+function buildMaskForCurrentPad() {
+  if (padKind === 'word') buildMaskForWord(wordIdx);
+  else buildMaskForGlyph(traceIdx);
+  cachedMaskKey = currentMaskKey();
 }
 
 function renderTemplateCache(force = false) {
-  const size = stageSize;
+  const w = stageW;
+  const h = stageH;
   const dpr = stageDpr;
   const grid = state.prefs.showGrid;
   const op = guideOpacity();
-  const key = `${traceIdx}|${size}|${dpr}|${currentTheme}|${grid}|${op}`;
+  const kindKey = padKind === 'word' ? `w${wordIdx}` : `l${traceIdx}`;
+  const key = `${kindKey}|${w}x${h}|${dpr}|${currentTheme}|${grid}|${op}`;
 
-  if (cachedCharIdx !== traceIdx) buildMaskForGlyph(traceIdx);
+  if (cachedMaskKey !== currentMaskKey()) buildMaskForCurrentPad();
   if (!force && tplShownKey === key) return;
 
-  if (tplCacheKey !== key || tplCacheCanvas.width !== tplCanvas.width) {
+  if (tplCacheKey !== key || tplCacheCanvas.width !== tplCanvas.width || tplCacheCanvas.height !== tplCanvas.height) {
     tplCacheCanvas.width = tplCanvas.width;
     tplCacheCanvas.height = tplCanvas.height;
     tplCacheCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    tplCacheCtx.clearRect(0, 0, size, size);
+    tplCacheCtx.clearRect(0, 0, w, h);
 
     if (grid) {
-      tplCacheCtx.strokeStyle = cachedGridCol;
-      tplCacheCtx.lineWidth = 1;
-      tplCacheCtx.setLineDash([5, 6]);
-      tplCacheCtx.beginPath();
-      tplCacheCtx.moveTo(size * 0.5, 0); tplCacheCtx.lineTo(size * 0.5, size);
-      tplCacheCtx.moveTo(0, size * 0.5); tplCacheCtx.lineTo(size, size * 0.5);
-      tplCacheCtx.moveTo(size * 0.18, size * 0.24); tplCacheCtx.lineTo(size * 0.82, size * 0.24);
-      tplCacheCtx.moveTo(size * 0.18, size * 0.76); tplCacheCtx.lineTo(size * 0.82, size * 0.76);
-      tplCacheCtx.stroke();
-      tplCacheCtx.setLineDash([]);
-      tplCacheCtx.strokeRect(size * 0.12, size * 0.12, size * 0.76, size * 0.76);
+      if (padKind === 'word') {
+        drawWordGrid(tplCacheCtx, w, h, cachedGridCol);
+      } else {
+        const size = stageSize;
+        tplCacheCtx.strokeStyle = cachedGridCol;
+        tplCacheCtx.lineWidth = 1;
+        tplCacheCtx.setLineDash([5, 6]);
+        tplCacheCtx.beginPath();
+        tplCacheCtx.moveTo(size * 0.5, 0); tplCacheCtx.lineTo(size * 0.5, size);
+        tplCacheCtx.moveTo(0, size * 0.5); tplCacheCtx.lineTo(size, size * 0.5);
+        tplCacheCtx.moveTo(size * 0.18, size * 0.24); tplCacheCtx.lineTo(size * 0.82, size * 0.24);
+        tplCacheCtx.moveTo(size * 0.18, size * 0.76); tplCacheCtx.lineTo(size * 0.82, size * 0.76);
+        tplCacheCtx.stroke();
+        tplCacheCtx.setLineDash([]);
+        tplCacheCtx.strokeRect(size * 0.12, size * 0.12, size * 0.76, size * 0.76);
+      }
     }
     if (op > 0) {
-      const ch = ITEMS[traceIdx].ch;
-      tplCacheCtx.save();
-      tplCacheCtx.globalAlpha = op / 100;
-      const g = drawTemplateGlyph(tplCacheCtx, ch, size, cachedGuideCol);
-      if (g && typeof g.slotX === 'number') {
-        const sw = size * 0.08;
-        const sh = size * 0.24;
-        const sx = g.slotX * size - sw * 0.5;
-        const sy = size * 0.50 - sh * 0.5;
-        tplCacheCtx.globalAlpha = (op / 100) * 0.45;
-        tplCacheCtx.strokeStyle = cachedGuideCol;
-        tplCacheCtx.lineWidth = Math.max(1, size * 0.004);
-        tplCacheCtx.setLineDash([4, 4]);
-        if (typeof tplCacheCtx.roundRect === 'function') {
-          tplCacheCtx.beginPath();
-          tplCacheCtx.roundRect(sx, sy, sw, sh, size * 0.02);
-          tplCacheCtx.stroke();
-        } else {
-          tplCacheCtx.strokeRect(sx, sy, sw, sh);
+      if (padKind === 'word') {
+        const word = WORDS[wordIdx];
+        tplCacheCtx.save();
+        tplCacheCtx.globalAlpha = op / 100;
+        if (word) drawWordGuide(tplCacheCtx, word.text, w, h, cachedGuideCol);
+        tplCacheCtx.restore();
+      } else {
+        const size = stageSize;
+        const ch = ITEMS[traceIdx].ch;
+        tplCacheCtx.save();
+        tplCacheCtx.globalAlpha = op / 100;
+        const g = drawTemplateGlyph(tplCacheCtx, ch, size, cachedGuideCol);
+        if (g && typeof g.slotX === 'number') {
+          const sw = size * 0.08;
+          const sh = size * 0.24;
+          const sx = g.slotX * size - sw * 0.5;
+          const sy = size * 0.50 - sh * 0.5;
+          tplCacheCtx.globalAlpha = (op / 100) * 0.45;
+          tplCacheCtx.strokeStyle = cachedGuideCol;
+          tplCacheCtx.lineWidth = Math.max(1, size * 0.004);
+          tplCacheCtx.setLineDash([4, 4]);
+          if (typeof tplCacheCtx.roundRect === 'function') {
+            tplCacheCtx.beginPath();
+            tplCacheCtx.roundRect(sx, sy, sw, sh, size * 0.02);
+            tplCacheCtx.stroke();
+          } else {
+            tplCacheCtx.strokeRect(sx, sy, sw, sh);
+          }
         }
+        tplCacheCtx.restore();
       }
-      tplCacheCtx.restore();
     }
     tplCacheKey = key;
   }
-  tplCtx.clearRect(0, 0, size, size);
-  tplCtx.drawImage(tplCacheCanvas, 0, 0, size, size);
+  tplCtx.clearRect(0, 0, w, h);
+  tplCtx.drawImage(tplCacheCanvas, 0, 0, w, h);
   tplShownKey = key;
 }
 
@@ -1822,14 +1996,17 @@ function copyStrokeMeta(from, to) {
   if (from.hasPressure) to.hasPressure = true;
   return to;
 }
+// Eraser geometry works in stage pixels so it stays circular on the wide word pad.
 function strokePointDistSq(pt, x, y) {
-  const dx = pt.x - x, dy = pt.y - y;
+  const dx = pt.x * stageW - x, dy = pt.y * stageH - y;
   return dx * dx + dy * dy;
 }
 // Returns the [0, 1] parameter range where segment a→b lies inside the eraser circle, if any.
 function segmentCircleRange(a, b, x, y, r2) {
-  const dx = b.x - a.x, dy = b.y - a.y;
-  const fx = a.x - x, fy = a.y - y;
+  const ax = a.x * stageW, ay = a.y * stageH;
+  const bx = b.x * stageW, by = b.y * stageH;
+  const dx = bx - ax, dy = by - ay;
+  const fx = ax - x, fy = ay - y;
   const aa = dx * dx + dy * dy;
   if (aa === 0) return null;
   const bb = 2 * (fx * dx + fy * dy);
@@ -1894,7 +2071,7 @@ function clipStrokeOutsideCircle(stroke, x, y, r2) {
   }
   return pieces;
 }
-function eraseStrokesAt(x, y, r2) {
+function eraseStrokesAtPx(x, y, r2) {
   if (!traceStrokes.length) return false;
   let next = null;
   let changed = false;
@@ -1913,14 +2090,16 @@ function eraseStrokesAt(x, y, r2) {
   return changed;
 }
 function eraseStrokesAlong(x0, y0, x1, y1) {
-  const r = (eraserDiameter() / 2) / Math.max(1, stageSize);
+  const r = eraserDiameter() / 2;
   const r2 = r * r;
-  const dist = Math.hypot(x1 - x0, y1 - y0);
-  const steps = Math.max(1, Math.ceil(dist / Math.max(r * 0.6, 0.005)));
+  const X0 = x0 * stageW, Y0 = y0 * stageH;
+  const X1 = x1 * stageW, Y1 = y1 * stageH;
+  const dist = Math.hypot(X1 - X0, Y1 - Y0);
+  const steps = Math.max(1, Math.ceil(dist / Math.max(r * 0.6, 1)));
   let changed = false;
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
-    if (eraseStrokesAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r2)) changed = true;
+    if (eraseStrokesAtPx(X0 + (X1 - X0) * t, Y0 + (Y1 - Y0) * t, r2)) changed = true;
   }
   return changed;
 }
@@ -1935,10 +2114,11 @@ function setDrawStyle(width) {
   drawCtx.lineJoin = 'round';
 }
 
-function drawSmoothStroke(ctx, s, scale, limit, forEval = false, stopAtMid = false) {
+function drawSmoothStroke(ctx, s, scaleX, scaleY, limit, forEval = false, stopAtMid = false) {
   const len = s.length;
   if (!len) return 0;
-  const baseW = forEval ? Math.max(4, baseBrushWidth(scale)) : baseBrushWidth(scale);
+  const brushScale = Math.min(scaleX, scaleY);
+  const baseW = forEval ? Math.max(4, baseBrushWidth(brushScale)) : baseBrushWidth(brushScale);
   const usePressure = strokeUsesPressure(s);
   const end = limit !== null ? Math.min(len, limit) : len;
   ctx.lineCap = 'round';
@@ -1946,7 +2126,7 @@ function drawSmoothStroke(ctx, s, scale, limit, forEval = false, stopAtMid = fal
   if (!usePressure) {
     ctx.lineWidth = baseW;
     ctx.beginPath();
-    const x0 = s[0].x * scale, y0 = s[0].y * scale;
+    const x0 = s[0].x * scaleX, y0 = s[0].y * scaleY;
     ctx.moveTo(x0, y0);
     if (end === 1) {
       ctx.lineTo(x0 + 0.1, y0 + 0.1);
@@ -1955,17 +2135,17 @@ function drawSmoothStroke(ctx, s, scale, limit, forEval = false, stopAtMid = fal
     }
     for (let i = 1; i < end; i++) {
       const p = s[i - 1], c = s[i];
-      ctx.quadraticCurveTo(p.x * scale, p.y * scale, (p.x + c.x) * 0.5 * scale, (p.y + c.y) * 0.5 * scale);
+      ctx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, (p.x + c.x) * 0.5 * scaleX, (p.y + c.y) * 0.5 * scaleY);
     }
     if (end === len && !stopAtMid) {
       const last = s[len - 1];
-      ctx.lineTo(last.x * scale, last.y * scale);
+      ctx.lineTo(last.x * scaleX, last.y * scaleY);
     }
     ctx.stroke();
     return end;
   }
   // Pressure-sensitive pen stroke: draw smooth rounded midpoint segments with variable width
-  let lx = s[0].x * scale, ly = s[0].y * scale;
+  let lx = s[0].x * scaleX, ly = s[0].y * scaleY;
   if (end === 1) {
     ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(s[0].p, baseW, forEval));
     ctx.beginPath();
@@ -1976,13 +2156,13 @@ function drawSmoothStroke(ctx, s, scale, limit, forEval = false, stopAtMid = fal
   }
   for (let i = 1; i < end; i++) {
     const p = s[i - 1], c = s[i];
-    const mx = (p.x + c.x) * 0.5 * scale;
-    const my = (p.y + c.y) * 0.5 * scale;
+    const mx = (p.x + c.x) * 0.5 * scaleX;
+    const my = (p.y + c.y) * 0.5 * scaleY;
     const avgP = ((p.p ?? 0.5) + (c.p ?? 0.5)) * 0.5;
     ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(avgP, baseW, forEval));
     ctx.beginPath();
     ctx.moveTo(lx, ly);
-    ctx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
+    ctx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, mx, my);
     ctx.stroke();
     lx = mx;
     ly = my;
@@ -1992,26 +2172,27 @@ function drawSmoothStroke(ctx, s, scale, limit, forEval = false, stopAtMid = fal
     ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(last.p, baseW, forEval));
     ctx.beginPath();
     ctx.moveTo(lx, ly);
-    ctx.lineTo(last.x * scale, last.y * scale);
+    ctx.lineTo(last.x * scaleX, last.y * scaleY);
     ctx.stroke();
   }
   return end;
 }
 
 function redrawUserStrokes(limitPoints = null, stopCurrentAtMid = false) {
-  drawCtx.clearRect(0, 0, stageSize, stageSize);
+  drawCtx.clearRect(0, 0, stageW, stageH);
   setDrawStyle();
   let drawn = 0;
   for (let k = 0; k < traceStrokes.length; k++) {
     const rem = limitPoints !== null ? limitPoints - drawn : null;
     if (rem !== null && rem <= 0) return;
-    drawn += drawSmoothStroke(drawCtx, traceStrokes[k], stageSize, rem, false);
+    drawn += drawSmoothStroke(drawCtx, traceStrokes[k], stageW, stageH, rem, false);
   }
   if (currentStroke && (limitPoints === null || drawn < limitPoints)) {
     drawSmoothStroke(
       drawCtx,
       currentStroke,
-      stageSize,
+      stageW,
+      stageH,
       limitPoints !== null ? limitPoints - drawn : null,
       false,
       stopCurrentAtMid
@@ -2023,16 +2204,16 @@ function flushLiveStroke() {
   drawRaf = 0;
   if (!currentStroke || drawHead >= currentStroke.length) return;
   const s = currentStroke;
-  const scale = stageSize;
-  const baseW = baseBrushWidth(scale);
+  const scaleX = stageW, scaleY = stageH;
+  const baseW = baseBrushWidth(stageSize);
   const usePressure = strokeUsesPressure(s);
   // If real pressure arrived after the initial uniform dot, redraw once up to the latest midpoint
   if (usePressure && !s.renderedWithPressure) {
     s.renderedWithPressure = true;
     redrawUserStrokes(null, true);
     const last = s[s.length - 1];
-    drawLastMidX = s.length > 1 ? (s[s.length - 2].x + last.x) * 0.5 * scale : last.x * scale;
-    drawLastMidY = s.length > 1 ? (s[s.length - 2].y + last.y) * 0.5 * scale : last.y * scale;
+    drawLastMidX = s.length > 1 ? (s[s.length - 2].x + last.x) * 0.5 * scaleX : last.x * scaleX;
+    drawLastMidY = s.length > 1 ? (s[s.length - 2].y + last.y) * 0.5 * scaleY : last.y * scaleY;
     drawHead = s.length;
     return;
   }
@@ -2042,9 +2223,9 @@ function flushLiveStroke() {
     drawCtx.moveTo(drawLastMidX, drawLastMidY);
     for (let i = drawHead; i < s.length; i++) {
       const p = s[i - 1], c = s[i];
-      const mx = (p.x + c.x) * 0.5 * scale;
-      const my = (p.y + c.y) * 0.5 * scale;
-      drawCtx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
+      const mx = (p.x + c.x) * 0.5 * scaleX;
+      const my = (p.y + c.y) * 0.5 * scaleY;
+      drawCtx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, mx, my);
       drawLastMidX = mx;
       drawLastMidY = my;
     }
@@ -2055,13 +2236,13 @@ function flushLiveStroke() {
     drawCtx.lineJoin = 'round';
     for (let i = drawHead; i < s.length; i++) {
       const p = s[i - 1], c = s[i];
-      const mx = (p.x + c.x) * 0.5 * scale;
-      const my = (p.y + c.y) * 0.5 * scale;
+      const mx = (p.x + c.x) * 0.5 * scaleX;
+      const my = (p.y + c.y) * 0.5 * scaleY;
       const avgP = ((p.p ?? 0.5) + (c.p ?? 0.5)) * 0.5;
       drawCtx.lineWidth = Math.max(1, pressureWidth(avgP, baseW, false));
       drawCtx.beginPath();
       drawCtx.moveTo(drawLastMidX, drawLastMidY);
-      drawCtx.quadraticCurveTo(p.x * scale, p.y * scale, mx, my);
+      drawCtx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, mx, my);
       drawCtx.stroke();
       drawLastMidX = mx;
       drawLastMidY = my;
@@ -2072,7 +2253,7 @@ function flushLiveStroke() {
 
 function clearHeatOverlay() {
   if (!heatActive) return;
-  heatCtx.clearRect(0, 0, stageSize, stageSize);
+  heatCtx.clearRect(0, 0, stageW, stageH);
   heatActive = false;
 }
 
@@ -2087,18 +2268,23 @@ function stopReplay() {
 }
 
 function analyzeTrace() {
-  if (!traceStrokes.length) { toast('Draw the letter first, then tap Analyze.'); return; }
+  const isWord = padKind === 'word';
+  if (!traceStrokes.length) {
+    toast(isWord ? 'Draw the word first, then tap Analyze.' : 'Draw the letter first, then tap Analyze.');
+    return;
+  }
   stopReplay();
-  if (cachedCharIdx !== traceIdx) buildMaskForGlyph(traceIdx);
+  if (cachedMaskKey !== currentMaskKey()) buildMaskForCurrentPad();
 
   const n = DIST_GRID;
+  evalCtx.setTransform(1, 0, 0, 1, 0, 0);
   evalCtx.clearRect(0, 0, n, n);
   evalCtx.lineWidth = Math.max(4, baseBrushWidth(n));
   evalCtx.lineCap = 'round';
   evalCtx.lineJoin = 'round';
   evalCtx.strokeStyle = '#000';
   for (let k = 0; k < traceStrokes.length; k++) {
-    drawSmoothStroke(evalCtx, traceStrokes[k], n, null, true);
+    drawSmoothStroke(evalCtx, traceStrokes[k], n, n, null, true);
   }
 
   const uData = evalCtx.getImageData(0, 0, n, n).data;
@@ -2140,9 +2326,9 @@ function analyzeTrace() {
   }
 
   evalCtx.putImageData(heatImg, 0, 0);
-  heatCtx.clearRect(0, 0, stageSize, stageSize);
-  heatCtx.drawImage(evalCanvas, 0, 0, stageSize, stageSize);
-  drawCtx.clearRect(0, 0, stageSize, stageSize);
+  heatCtx.clearRect(0, 0, stageW, stageH);
+  heatCtx.drawImage(evalCanvas, 0, 0, stageW, stageH);
+  drawCtx.clearRect(0, 0, stageW, stageH);
   heatActive = true;
 
   const cov = tplCount ? Math.round((covered / tplCount) * 100) : 0;
@@ -2153,7 +2339,7 @@ function analyzeTrace() {
   $('hs-cov').textContent = `${cov}%`;
   $('hs-prec').textContent = `${prec}%`;
 
-  const writing = getWriting(traceIdx);
+  const writing = isWord ? getWordWriting(wordIdx) : getWriting(traceIdx);
   const memLocked = traceMode === 'memory' && memReveal; // already checked; Clear to try again
   if (!memLocked) {
     writing.attempts++;
@@ -2169,14 +2355,18 @@ function analyzeTrace() {
     markActivity();
     persistState();
     updateTraceMeta();
-    updateTraceTile(traceIdx);
+    if (!isWord) updateTraceTile(traceIdx);
   }
   if (traceMode === 'memory') {
     if (memLocked) toast('Guide already revealed — tap Clear for a fresh memory try.', 3000);
     else if (overall >= 70) toast(`From memory: ${overall}% — excellent!`, 3000);
     else toast(`From memory: ${overall}% — compare with the guide and try again.`, 3000);
-  } else toast(overall >= 80 ? `Great trace! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
-  if (session && session.step === 1 && !memLocked) {
+  } else if (isWord) {
+    toast(overall >= 80 ? `Great word! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
+  } else {
+    toast(overall >= 80 ? `Great trace! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
+  }
+  if (!isWord && session && session.step === 1 && !memLocked) {
     session.traceIdx = traceIdx;
     session.ready = true;
     session.score = overall;
@@ -2185,6 +2375,7 @@ function analyzeTrace() {
 }
 
 function updateTraceMeta() {
+  if (padKind === 'word') { updateWordPadMeta(); return; }
   const it = ITEMS[traceIdx];
   const writing = state.writing[traceIdx];
   const box = state.cards[traceIdx] ? state.cards[traceIdx].box : 1;
@@ -2225,6 +2416,28 @@ function updateTraceMeta() {
         + `${escHtml(displayGlyph(ITEMS[j].ch))}</button>`
       )).join('')
     : '';
+}
+
+function updateWordPadMeta() {
+  const w = WORDS[wordIdx];
+  if (!w) return;
+  const hidden = traceMode === 'memory' && !memReveal;
+  $('wp-word').textContent = hidden ? '?' : w.text;
+  $('wp-tr').innerHTML = wordTranslitHtml(w);
+  $('wp-bridge').innerHTML = hasBridge() ? wordBridgeHtml(w) : '';
+  $('wp-meaning').textContent = w.meaning;
+  $('wp-note').textContent = w.note || '';
+  const head = $('word-pad-head');
+  head.classList.toggle('hide-tr', !state.prefs.showTransliteration);
+  head.classList.toggle('hide-bridge', !state.prefs.showBridge || !hasBridge());
+  $('tr-cat-tag').textContent = w.category;
+  const best = traceMode === 'memory' ? bestWordMemory(wordIdx) : bestWordTrace(wordIdx);
+  $('tr-best-tag').textContent = best
+    ? `${traceMode === 'memory' ? 'Memory best' : 'Best'}: ${best}%`
+    : `${traceMode === 'memory' ? 'Memory best' : 'Best'}: —`;
+  const ww = state.wordWriting[wordIdx];
+  $('btn-mark-done').textContent = ww && ww.practiced ? '✓ Practiced' : 'Mark Practiced';
+  drawCanvas.setAttribute('aria-label', 'Word writing canvas — draw the current word');
 }
 
 let pickerBuiltCat = '';
@@ -2280,9 +2493,23 @@ function updateTraceTile(idx) {
   else if (!done && dot) dot.remove();
 }
 
-function selectTraceGlyph(idx) {
-  if (idx < 0 || idx >= ITEMS.length) return;
-  traceIdx = idx;
+function syncPadKindDom() {
+  const wordMode = padKind === 'word';
+  $('view-trace').classList.toggle('pad-word', wordMode);
+  $('trace-layout').dataset.padKind = wordMode ? 'word' : 'letter';
+  $('word-pad-head').hidden = !wordMode;
+  $('word-pad-back').hidden = !wordMode;
+  $('trace-title').textContent = wordMode ? 'Word Writing' : 'Tracing Studio';
+  $('trace-sub').textContent = wordMode
+    ? 'Trace over the faint guide word, then tap Analyze for a heat-map score'
+    : 'Trace over the faint guide letter, then tap Analyze for a heat-map score';
+  $('btn-mark-done').textContent = 'Mark Practiced';
+  drawCanvas.setAttribute('aria-label', wordMode
+    ? 'Word writing canvas — draw the current word'
+    : t('traceCanvasLabel'));
+}
+
+function resetPadSurface() {
   resetActiveStroke();
   if (traceTool !== 'draw') { traceTool = 'draw'; syncTraceToolUI(); }
   traceStrokes = [];
@@ -2291,19 +2518,93 @@ function selectTraceGlyph(idx) {
   hideStylusCursor();
   clearHeatOverlay();
   clearHeatScores();
+  tplCacheKey = '';
+  tplShownKey = '';
+  cachedMaskKey = '';
+}
+
+function selectTraceGlyph(idx) {
+  if (idx < 0 || idx >= ITEMS.length) return;
+  padKind = 'letter';
+  traceIdx = idx;
+  syncPadKindDom();
+  resetPadSurface();
   updateTraceMeta();
   if (currentTab === 'trace') {
+    resizeTraceCanvas();
     renderTemplateCache(false);
     redrawUserStrokes();
   }
   renderTracePicker();
   syncTraceModeUI();
-  if (currentTab === 'trace' && !navApplying) replaceNav({ traceIdx: idx });
+  if (currentTab === 'trace' && !navApplying) {
+    replaceNav({ tab: 'trace', traceIdx: idx, padKind: 'letter', wordIdx: 0, modal: false });
+  }
   if (session && session.step === 1 && session.traceIdx !== idx) {
     session.traceIdx = idx; // learner picked a different letter for the writing step
     session.ready = false;
     renderSessionBar();
   }
+}
+
+function selectWordPad(idx, opts) {
+  if (idx < 0 || idx >= WORDS.length) return;
+  const o = opts || {};
+  padKind = 'word';
+  wordIdx = idx;
+  syncPadKindDom();
+  resetPadSurface();
+  updateTraceMeta();
+  syncTraceModeUI();
+  if (currentTab === 'trace') {
+    resizeTraceCanvas();
+    renderTemplateCache(true);
+    redrawUserStrokes();
+  }
+  if (currentTab === 'trace' && !o.noNav && !navApplying) {
+    replaceNav({ tab: 'trace', padKind: 'word', wordIdx: idx, modal: false });
+  }
+}
+
+function getWordNavList() {
+  if (wordsBuilt) {
+    const list = [];
+    for (let i = 0; i < wordCards.length; i++) {
+      if (!wordCards[i].el.hidden) list.push(i);
+    }
+    if (list.length) return list;
+  }
+  return WORDS.map((_, i) => i);
+}
+
+function stepWordPad(delta) {
+  const list = getWordNavList();
+  if (!list.length) return;
+  const pos = list.indexOf(wordIdx);
+  const next = pos < 0
+    ? (delta > 0 ? 0 : list.length - 1)
+    : (pos + delta + list.length) % list.length;
+  selectWordPad(list[next]);
+}
+
+function openWordPad(idx) {
+  if (idx < 0 || idx >= WORDS.length) return;
+  const fromOtherTab = currentTab !== 'trace';
+  selectWordPad(idx, { noNav: true });
+  if (fromOtherTab) {
+    pushNav({ tab: 'trace', padKind: 'word', wordIdx: idx, modal: false });
+    switchTab('trace', { noPush: true, keepPad: true });
+  } else {
+    replaceNav({ tab: 'trace', padKind: 'word', wordIdx: idx, modal: false });
+  }
+}
+
+function closeWordPad() {
+  if (navPos > 0 && navStack[navPos - 1] && navStack[navPos - 1].tab === 'words') {
+    goBack();
+    return;
+  }
+  switchTab('words');
 }
 
 function initTracePointer() {
@@ -2401,7 +2702,7 @@ function initTracePointer() {
     currentStroke.pen = isPen;
     currentStroke.hasPressure = isPen && typeof e.pressure === 'number' && e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.01;
     currentStroke.renderedWithPressure = strokeUsesPressure(currentStroke);
-    const x0 = p.x * stageSize, y0 = p.y * stageSize;
+    const x0 = p.x * stageW, y0 = p.y * stageH;
     drawLastMidX = x0;
     drawLastMidY = y0;
     drawHead = 1;
@@ -2485,7 +2786,7 @@ function initTracePointer() {
         setDrawStyle(w);
         drawCtx.beginPath();
         drawCtx.moveTo(drawLastMidX, drawLastMidY);
-        drawCtx.lineTo(last.x * stageSize, last.y * stageSize);
+        drawCtx.lineTo(last.x * stageW, last.y * stageH);
         drawCtx.stroke();
       }
       traceStrokes.push(currentStroke);
@@ -2608,6 +2909,7 @@ function syncWordToggles() {
   wordsGridEl.classList.toggle('hide-bridge', !state.prefs.showBridge);
   wordsGridEl.classList.toggle('hide-tr', !state.prefs.showTransliteration);
   updateVoicedLegend();
+  if (currentTab === 'trace' && padKind === 'word') updateWordPadMeta();
 }
 
 const RULE_BRIDGE_STYLE = 'color:var(--accent);font-size:12.5px;font-weight:600';
@@ -2616,6 +2918,22 @@ const ruleExampleHtml = (e) =>
 const syllableChipHtml = (p) =>
   `<button class="syl-chip" data-syl="${escHtml(p.text)}" title="Tap to trace base glyph">`
   + `<span class="target">${escHtml(p.text)}</span><span>${escHtml(p.sound)}</span></button>`;
+
+function wordTranslitHtml(w) {
+  if (w.voiced && w.voiced.romanDiff) {
+    const pairHtml = voicedPairHtml(escHtml(w.voiced.romanOrtho), escHtml(w.voiced.romanVoiced));
+    if (activeBridgeIds().includes('english')) {
+      return `<span class="tr-plain">${escHtml(w.sound)}</span><span class="tr-pair">${pairHtml}</span>`;
+    }
+    return pairHtml;
+  }
+  return escHtml(w.sound);
+}
+function wordBridgeHtml(w) {
+  return w.voiced && w.voiced.bridgeDiff
+    ? voicedPairHtml(w.bridgeHtml, w.voiced.bridgeVoicedHtml)
+    : w.bridgeHtml;
+}
 
 function renderWordsAndRules() {
   if (!wordsBuilt) {
@@ -2632,18 +2950,9 @@ function renderWordsAndRules() {
         <div class="rule-ex-row">${r.examples.map(ruleExampleHtml).join('')}</div>
       </div>`).join('');
 
-    const enInBridge = activeBridgeIds().includes('english');
-    wordsGridEl.innerHTML = WORDS.map((w) => {
-      let trHtml = escHtml(w.sound);
-      if (w.voiced && w.voiced.romanDiff) {
-        const pairHtml = voicedPairHtml(escHtml(w.voiced.romanOrtho), escHtml(w.voiced.romanVoiced));
-        trHtml = enInBridge
-          ? `<span class="tr-plain">${escHtml(w.sound)}</span><span class="tr-pair">${pairHtml}</span>`
-          : pairHtml;
-      }
-      const brHtml = w.voiced && w.voiced.bridgeDiff
-        ? voicedPairHtml(w.bridgeHtml, w.voiced.bridgeVoicedHtml)
-        : w.bridgeHtml;
+    wordsGridEl.innerHTML = WORDS.map((w, i) => {
+      const trHtml = wordTranslitHtml(w);
+      const brHtml = wordBridgeHtml(w);
       return `
       <div class="card word-card">
         <div class="word-top">
@@ -2656,6 +2965,12 @@ function renderWordsAndRules() {
             <div class="word-en">${escHtml(w.meaning)}</div>
             <span class="tag" style="margin-top:4px">${escHtml(w.category)}</span>
             <div><span class="tag tag-green read-tag" style="margin-top:4px">✓ You can read this</span></div>
+            <div>
+              <button type="button" class="btn btn-sm word-write-btn" data-write-word="${i}" title="Practise writing ${escHtml(w.text)}" aria-label="Write ${escHtml(w.text)}">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+                Write
+              </button>
+            </div>
           </div>
         </div>
         <div class="chips">${w.syllables.map(syllableChipHtml).join('')}</div>
@@ -3401,22 +3716,37 @@ function guideOpacity() {
   return state.prefs.guideOpacity;
 }
 function syncTraceModeUI() {
+  const isWord = padKind === 'word';
   document.querySelectorAll('#trace-mode .seg-btn').forEach((b) => {
     const on = b.dataset.tm === traceMode;
     b.classList.toggle('active', on);
     b.setAttribute('aria-pressed', on ? 'true' : 'false');
   });
-  $('btn-analyze').textContent = traceMode === 'memory' ? 'Check my letter' : 'Analyze Heat-Map';
+  $('btn-analyze').textContent = traceMode === 'memory'
+    ? (isWord ? 'Check my word' : 'Check my letter')
+    : 'Analyze Heat-Map';
   const mp = $('mem-prompt');
   mp.classList.toggle('on', traceMode === 'memory');
   if (traceMode === 'memory') {
-    const it = ITEMS[traceIdx];
-    const kind = (CATEGORY[it.category] && CATEGORY[it.category].memoryNoun) || '';
-    mp.innerHTML = memReveal
-      ? 'Compare your letter with the guide. Tap <strong style="font-size:inherit">Clear</strong> to try again.'
-      : `Write ${kind} <strong>${escHtml(it.sound)}</strong>`
-        + (hasBridge() && it.bridgeHtml ? ` <span class="bridge">(${it.bridgeHtml})</span>` : '')
-        + ' from memory, then tap <strong style="font-size:inherit">Check my letter</strong>.';
+    if (isWord) {
+      const w = WORDS[wordIdx];
+      const bridgeHint = hasBridge() && state.prefs.showBridge && w.bridgeHtml
+        ? ` <span class="bridge">(${w.bridgeHtml})</span>`
+        : '';
+      mp.innerHTML = memReveal
+        ? 'Compare your word with the guide. Tap <strong style="font-size:inherit">Clear</strong> to try again.'
+        : `Write the word for <strong>${escHtml(w.meaning)}</strong>`
+          + ` (${escHtml(w.sound)})${bridgeHint}`
+          + ' from memory, then tap <strong style="font-size:inherit">Check my word</strong>.';
+    } else {
+      const it = ITEMS[traceIdx];
+      const kind = (CATEGORY[it.category] && CATEGORY[it.category].memoryNoun) || '';
+      mp.innerHTML = memReveal
+        ? 'Compare your letter with the guide. Tap <strong style="font-size:inherit">Clear</strong> to try again.'
+        : `Write ${kind} <strong>${escHtml(it.sound)}</strong>`
+          + (hasBridge() && it.bridgeHtml ? ` <span class="bridge">(${it.bridgeHtml})</span>` : '')
+          + ' from memory, then tap <strong style="font-size:inherit">Check my letter</strong>.';
+    }
   }
 }
 function syncTraceToolUI() {
@@ -3453,7 +3783,7 @@ function setTraceMode(m) {
   redrawUserStrokes();
   syncTraceModeUI();
   updateTraceMeta();
-  renderTracePicker(true);
+  if (padKind === 'letter') renderTracePicker(true);
   renderSessionBar();
 }
 function openTrace(idx, mode) {
@@ -3465,10 +3795,11 @@ function openTrace(idx, mode) {
   }
   memReveal = false;
   const fromOtherTab = currentTab !== 'trace';
+  if (padKind !== 'letter') { padKind = 'letter'; syncPadKindDom(); }
   selectTraceGlyph(idx);
   syncTraceModeUI();
-  switchTab('trace', { noPush: !fromOtherTab });
-  if (!fromOtherTab) replaceNav({ tab: 'trace', traceIdx: idx });
+  switchTab('trace', { noPush: !fromOtherTab, keepPad: true });
+  if (!fromOtherTab) replaceNav({ tab: 'trace', traceIdx: idx, padKind: 'letter', wordIdx: 0 });
 }
 
 // --- HOME ----------------------------------------------------------------------------------------
@@ -3682,7 +4013,11 @@ function applyTranslitSelection(ids) {
       if (activeSrsIdx >= 0 && srsRevealed) updateReviewTranslit(ITEMS[activeSrsIdx]);
       else renderReview();
     }
-    if (currentTab === 'trace') { updateTraceMeta(); syncTraceModeUI(); renderTracePicker(true); }
+    if (currentTab === 'trace') {
+      updateTraceMeta();
+      syncTraceModeUI();
+      if (padKind === 'letter') renderTracePicker(true);
+    }
     if (currentTab === 'quiz' && qState) {
       if (qState.mode === 'bridge') resetQuizState();
       else if ($('quiz-active').style.display !== 'none') {
@@ -3833,9 +4168,10 @@ function refreshActiveViews() {
   syncScopeLabels();
   updateBadges();
   applyTheme();
+  syncPadKindDom();
   updateTraceMeta();
   syncTraceModeUI();
-  if (pickerBuiltCat) renderTracePicker(true);
+  if (pickerBuiltCat && padKind === 'letter') renderTracePicker(true);
   if (wordsBuilt) renderWordsAndRules();
   updateQuizMeta();
   if (currentTab === 'review') renderReview();
@@ -3865,6 +4201,16 @@ function mergeProgress(inc) {
       bestTrace: Math.max(mine.bestTrace, theirs.bestTrace),
       lastTrace: theirs.attempts >= mine.attempts ? theirs.lastTrace : mine.lastTrace,
       bestMemory: Math.max(mine.bestMemory, theirs.bestMemory),
+    };
+  }
+  for (const [i, theirs] of Object.entries(inc.wordWriting || {})) {
+    const mine = state.wordWriting[i];
+    state.wordWriting[i] = !mine ? theirs : {
+      attempts: Math.max(mine.attempts, theirs.attempts),
+      bestTrace: Math.max(mine.bestTrace, theirs.bestTrace),
+      lastTrace: theirs.attempts >= mine.attempts ? theirs.lastTrace : mine.lastTrace,
+      bestMemory: Math.max(mine.bestMemory, theirs.bestMemory),
+      practiced: !!(mine.practiced || theirs.practiced),
     };
   }
   for (const [key, n] of Object.entries(inc.mixups)) state.mixups[key] = Math.max(state.mixups[key] || 0, n);
@@ -3997,6 +4343,7 @@ $('srs-study-more').addEventListener('click', () => {
 
 // Trace + delegated look-alike & picker handlers
 initTracePointer();
+$('word-pad-back').addEventListener('click', closeWordPad);
 $('tr-look-wrap').addEventListener('click', (e) => {
   const b = e.target.closest('[data-jump]');
   if (b) selectTraceGlyph(+b.dataset.jump);
@@ -4053,6 +4400,17 @@ $('btn-replay').addEventListener('click', () => {
 $('btn-mark-done').addEventListener('click', () => {
   const before = progressSnapshot();
   ensureToday();
+  if (padKind === 'word') {
+    const ww = getWordWriting(wordIdx);
+    const w = WORDS[wordIdx];
+    ww.practiced = true;
+    markActivity();
+    saveAndBadge();
+    updateTraceMeta();
+    toast(`${w.text} marked as practiced.`);
+    announceProgress(before);
+    return;
+  }
   const today = todayDay();
   const card = getCard(traceIdx);
   const wasNew = !isSeen(card);
@@ -4117,11 +4475,13 @@ document.querySelectorAll('#trace-filter-pills .pill').forEach((p) => p.addEvent
   renderTracePicker(true);
 }));
 $('trace-prev').addEventListener('click', () => {
+  if (padKind === 'word') { stepWordPad(-1); return; }
   const list = getTraceFilteredItems();
   const i = list.findIndex((x) => x.idx === traceIdx);
   selectTraceGlyph(list[(i <= 0 ? list.length : i) - 1].idx);
 });
 $('trace-next').addEventListener('click', () => {
+  if (padKind === 'word') { stepWordPad(1); return; }
   const list = getTraceFilteredItems();
   const i = list.findIndex((x) => x.idx === traceIdx);
   selectTraceGlyph(list[(i + 1) % list.length].idx);
@@ -4168,6 +4528,11 @@ $('word-cats').addEventListener('click', (e) => {
   filterWordList();
 });
 wordsGridEl.addEventListener('click', (e) => {
+  const writeBtn = e.target.closest('[data-write-word]');
+  if (writeBtn) {
+    openWordPad(+writeBtn.dataset.writeWord);
+    return;
+  }
   const btn = e.target.closest('[data-syl]');
   if (!btn) return;
   openTrace(firstItemIdx(btn.dataset.syl), 'trace');
@@ -4432,7 +4797,7 @@ if (LANG.font && LANG.font.family && document.fonts && document.fonts.load) {
   if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', remeasureGuide);
 }
 function remeasureGuide() {
-  cachedCharIdx = -1;
+  cachedMaskKey = '';
   tplCacheKey = '';
   tplShownKey = '';
   if (currentTab === 'trace') renderTemplateCache(true);
@@ -4442,6 +4807,7 @@ function remeasureGuide() {
 // Show the "How Review works" explainer open until the learner has started 10 letters
 if (ITEMS.filter((_, i) => isSeen(state.cards[i])).length < 10) $('how-review').open = true;
 applyTheme();
+syncPadKindDom();
 updateTraceMeta();
 syncTraceModeUI();
 syncScopeLabels();

@@ -65,8 +65,10 @@ Open `http://localhost:8000` in your browser. Offline mode and install prompts w
 * **Today's session (5–10 min):** Review due cards and up to 2 new letters → write one letter (traced if new, from memory if familiar) → take a quick 5-question look-alike check. Use **Skip step** or **End session** anytime.
 * **Learning path:** Stages set by each language pack (11 Malayalam, 10 Hindi, 8 English). Each stage has **Learn**, **Trace**, and **Quiz this stage** buttons, plus links to reading rules.
 * **Words & voiced pronunciation:** A word counts as readable once you have reviewed all its letters at least once. When a word or letter is spoken with voicing that differs from its spelling (like Malayalam *അതെ*, written *ate* / spoken *ade*), the app automatically shows both **Orthographic** and **Voiced** forms—plus a short one-line note—only where the difference is visible.
+* **Word writing:** Every word card has a **Write** button that opens a wide, centred scribble pad with the same controls and input support as letter tracing. Trace the word, switch to **Write from memory**, then tap **Analyze** / **Check my word** for a heat-map score. Prev/Next steps through the words currently shown in the Words list, and **← Words** returns to the vocabulary list. Word practice is saved per word, separately from letter tracing, and **Mark Practiced** flags a word as practised.
+* **Landscape phones:** On small portrait screens the writing pad suggests rotating to landscape, where it expands for both letters and words so there is more room to write comfortably.
 * **Look-alike drills:** Compare similar letters side by side. Pairs you confuse in quizzes show up on Home and get drilled first.
-* **Write from memory:** In Trace, turn on *Write from memory*. Write the letter from its sound with no guide, then tap **Check my letter** to see the guide and your heat-map.
+* **Write from memory:** In Trace, turn on *Write from memory*. Write the letter or word from its sound with no guide, then tap **Check my letter** / **Check my word** to see the guide and your heat-map.
 * **Touch & stylus support:** Scaled brush width across phone and tablet screens, iOS callout/auto-zoom guards, comfortable touch targets, low-latency canvas drawing, automatic palm rejection (plus an optional **Stylus only** toggle once a pen is detected), **Pressure**-sensitive line width, eraser-end undo, an on-screen **Erase** tool (drag over ink to erase just that area), and a brush-sized stylus hover preview (with an eraser ring in Erase mode) that hides while pressing and when the pen leaves the screen.
 * **Quiz modes:** Letter → Sound, Sound → Letter, Type the Sound, Look-alike Drill, Word → Meaning, and Meaning → Word—plus signs drills and bridge-script drills when a transliteration script is enabled. Wrong choices never share the same sound, meaning, or rendered transliteration (like English *c*/*k* or Hindi *ए* for Malayalam *എ*/*ഏ*). Practise **What I've learned**, the **current stage**, or **Everything**.
 
@@ -93,9 +95,9 @@ Unstarted letters are not in any box. Keys: **Space** shows the answer, **1–4*
 
 ## 6. Backup & Restore
 
-Open **Data & Settings** (gear icon in the top bar) to save a `.json` backup of your review progress, tracing scores, look-alike mix-ups, quiz stats, and preferences for the current language.
+Open **Data & Settings** (gear icon in the top bar) to save a `.json` backup of your review progress, letter and word writing scores, look-alike mix-ups, quiz stats, and preferences for the current language.
 
-When importing, choose **Merge** (keeps your stronger progress for each letter) or **Replace**. Backups only restore into the language they came from, and every value is checked on load so a broken file cannot crash the app.
+When importing, choose **Merge** (keeps your stronger progress for each letter and word) or **Replace**. Backups only restore into the language they came from, and every value is checked on load so a broken file cannot crash the app.
 
 Global display preferences shared across all languages are stored in `localStorage`:
 * `lipishala-languages` — chosen languages in the top-bar menu

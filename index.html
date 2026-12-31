@@ -240,9 +240,10 @@
       <div class="section-head">
         <div>
           <h1 id="trace-title">Tracing Studio</h1>
-          <p>Trace over the faint guide letter, then tap Analyze for a heat-map score</p>
+          <p id="trace-sub">Trace over the faint guide letter, then tap Analyze for a heat-map score</p>
         </div>
         <div class="trace-head-actions">
+          <button type="button" class="btn btn-sm word-pad-back" id="word-pad-back" hidden>← Words</button>
           <div class="pad-pos-group large-screen-only" id="pad-pos-control" role="group" aria-label="Scratch pad position">
             <span class="pad-pos-label" aria-hidden="true">Pad</span>
             <button type="button" class="pad-pos-btn active" data-pad-pos="left" aria-pressed="true" title="Pad on left (default)" aria-label="Scratch pad on left">
@@ -276,8 +277,20 @@
           </div>
         </div>
       </div>
-      <div class="trace-layout" id="trace-layout" data-pad-pos="left">
+      <div class="trace-layout" id="trace-layout" data-pad-pos="left" data-pad-kind="letter">
         <div class="card canvas-card">
+          <div class="word-pad-head" id="word-pad-head" hidden>
+            <div style="min-width:0">
+              <div class="word-pad-label">Word to write</div>
+              <div class="word-pad-word target" id="wp-word"></div>
+            </div>
+            <div class="word-pad-details">
+              <div class="word-pad-tr" id="wp-tr"></div>
+              <div class="word-pad-bridge" id="wp-bridge"></div>
+              <div class="word-pad-meaning" id="wp-meaning"></div>
+              <div class="word-pad-note" id="wp-note"></div>
+            </div>
+          </div>
           <div class="seg" role="group" aria-label="Practice mode" id="trace-mode">
             <button type="button" class="seg-btn active" data-tm="trace" aria-pressed="true">Trace over
               guide</button>
@@ -292,6 +305,10 @@
             <label class="toggle-chip" style="padding:4px 9px;font-size:11.5px"><input type="checkbox" id="trace-grid-toggle" checked>
               Grid
             </label>
+          </div>
+          <div class="rotate-hint" id="rotate-hint" role="note">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M2 9a10 10 0 0 1 4-5"/><path d="M2 4v5h5"/><path d="M22 15a10 10 0 0 1-4 5"/><path d="M22 20v-5h-5"/></svg>
+            <span>Rotate to landscape for a larger, more comfortable writing pad.</span>
           </div>
           <div class="canvas-stage" id="canvas-stage">
             <canvas id="trace-template" aria-hidden="true"></canvas>
