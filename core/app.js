@@ -1787,36 +1787,47 @@ function undoLastStroke(fromEraser = false) {
   redrawUserStrokes();
   if (fromEraser) toast('Erased last stroke.', 1400);
 }
-// --- TRACE: eraser hit-testing (normalized stage coordinates) ------------------------------------
-function pointSegmentDistSq(px, py, ax, ay, bx, by) {
-  const dx = bx - ax, dy = by - ay;
-  const len2 = dx * dx + dy * dy;
-  const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
-  const qx = ax + dx * t - px;
-  const qy = ay + dy * t - py;
-  return qx * qx + qy * qy;
-}
-function strokeHitsEraser(stroke, x, y, r2) {
-  if (!stroke.length) return false;
-  if (stroke.length === 1) {
-    const dx = stroke[0].x - x, dy = stroke[0].y - y;
-    return dx * dx + dy * dy <= r2;
-  }
-  for (let i = 1; i < stroke.length; i++) {
-    const a = stroke[i - 1], b = stroke[i];
-    if (pointSegmentDistSq(x, y, a.x, a.y, b.x, b.y) <= r2) return true;
-  }
-  return false;
+// --- TRACE: area eraser (normalized stage coordinates) --------------------------------------------
+// Removes only the points inside the eraser circle and splits a stroke into separate pieces when
+// the erased area cuts through its middle.
+function copyStrokeMeta(from, to) {
+  if (from.pen) to.pen = true;
+  if (from.hasPressure) to.hasPressure = true;
+  return to;
 }
 function eraseStrokesAt(x, y, r2) {
   if (!traceStrokes.length) return false;
+  let next = null;
   let changed = false;
-  const keep = [];
   for (let i = 0; i < traceStrokes.length; i++) {
-    if (strokeHitsEraser(traceStrokes[i], x, y, r2)) changed = true;
-    else keep.push(traceStrokes[i]);
+    const stroke = traceStrokes[i];
+    let touched = false;
+    for (let j = 0; j < stroke.length; j++) {
+      const dx = stroke[j].x - x, dy = stroke[j].y - y;
+      if (dx * dx + dy * dy <= r2) { touched = true; break; }
+    }
+    if (!touched) {
+      if (next) next.push(stroke);
+      continue;
+    }
+    if (!next) next = traceStrokes.slice(0, i);
+    changed = true;
+    let piece = null;
+    for (let j = 0; j < stroke.length; j++) {
+      const pt = stroke[j];
+      const dx = pt.x - x, dy = pt.y - y;
+      if (dx * dx + dy * dy <= r2) {
+        piece = null; // gap: any following points start a separate piece
+        continue;
+      }
+      if (!piece) {
+        piece = copyStrokeMeta(stroke, []);
+        next.push(piece);
+      }
+      piece.push(pt);
+    }
   }
-  if (changed) traceStrokes = keep;
+  if (changed) traceStrokes = next;
   return changed;
 }
 function eraseStrokesAlong(x0, y0, x1, y1) {
