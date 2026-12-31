@@ -1747,7 +1747,7 @@ function scheduleHoverHide() {
   if (hoverHideTimer) clearTimeout(hoverHideTimer);
   hoverHideTimer = setTimeout(() => {
     hoverHideTimer = 0;
-    if (!traceErasing) hideStylusCursor();
+    hideStylusCursor();
   }, HOVER_HIDE_MS);
 }
 function eraserDiameter(scale = stageSize) {
@@ -1755,12 +1755,12 @@ function eraserDiameter(scale = stageSize) {
 }
 function showStylusCursor(x, y) {
   if (!stylusCursorEl) return;
-  const erasing = traceTool === 'erase';
+  // Draw and erase hover rings share the same brush-sized diameter.
   const d = Math.max(6, Math.round(baseBrushWidth()));
   stylusCursorEl.style.width = `${d}px`;
   stylusCursorEl.style.height = `${d}px`;
   stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-  stylusCursorEl.classList.toggle('eraser', erasing);
+  stylusCursorEl.classList.toggle('eraser', traceTool === 'erase');
   stylusCursorEl.classList.add('visible');
   scheduleHoverHide();
 }
@@ -2284,8 +2284,7 @@ function initTracePointer() {
     }
     if ((!e.isPrimary && !isPen) || traceDrawing || traceErasing) return;
     e.preventDefault();
-    const keepEraserCursor = isPen && traceTool === 'erase';
-    if (!keepEraserCursor) hideStylusCursor();
+    hideStylusCursor();
     if (traceTool === 'erase') {
       const wasReplay = replayRaf !== 0;
       stopReplay();
@@ -2299,7 +2298,6 @@ function initTracePointer() {
       const ep = getNormPt(e, isPen);
       eraserLastX = ep.x;
       eraserLastY = ep.y;
-      if (isPen) showStylusCursor(ep.x * stageRect.width, ep.y * stageRect.height);
       const changed = eraseStrokesAlong(ep.x, ep.y, ep.x, ep.y);
       if (changed || wasHeat || wasReplay) redrawUserStrokes();
       return;
@@ -2338,7 +2336,6 @@ function initTracePointer() {
       if (activePointerId !== null && e.pointerId !== activePointerId) return;
       e.preventDefault();
       const pt = getNormPt(e, isPen);
-      if (isPen && stageRect) showStylusCursor(pt.x * stageRect.width, pt.y * stageRect.height);
       if (eraseStrokesAlong(eraserLastX, eraserLastY, pt.x, pt.y)) redrawUserStrokes();
       eraserLastX = pt.x;
       eraserLastY = pt.y;
