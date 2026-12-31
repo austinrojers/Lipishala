@@ -1190,7 +1190,11 @@ function initNavigation() {
 function switchTab(tab, opts) {
   const o = opts || {};
   const prevScroll = window.scrollY || 0;
-  if (currentTab === 'trace' && tab !== 'trace') stopReplay();
+  if (currentTab === 'trace' && tab !== 'trace') {
+    stopReplay();
+    setTraceTool('draw');
+    hideStylusCursor();
+  }
   currentTab = tab;
   VIEWS.forEach((v) => v.classList.toggle('active', v.id === 'view-' + tab));
   NAV_BTNS.forEach((b) => {
@@ -1480,6 +1484,8 @@ let activePointerType = null;
 let activePointerId = null;
 let strokeStartTime = 0;
 let hoverRect = null;
+let hoverHideTimer = 0;
+const HOVER_HIDE_MS = 350;
 
 // Reusable offscreen buffers (allocated once, zero GC churn on glyph switch or analyze)
 const evalCanvas = document.createElement('canvas');
@@ -1499,6 +1505,10 @@ let traceIdx = 0;
 let traceStrokes = [];
 let currentStroke = null;
 let traceDrawing = false;
+let traceTool = 'draw'; // 'draw' or 'erase'
+let traceErasing = false;
+let eraserLastX = 0, eraserLastY = 0;
+const ERASER_DIAMETER_REF = 32; // px on the 340px reference stage
 let heatActive = false;
 let replayRaf = 0;
 let cachedCharIdx = -1;
@@ -1728,22 +1738,40 @@ function markPenDetected() {
   }
 }
 function hideStylusCursor() {
+  if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = 0; }
   hoverRect = null;
   if (stylusCursorEl) stylusCursorEl.classList.remove('visible');
 }
+// Some tablets stop sending pen hover events when the stylus lifts away instead of firing pointerleave.
+function scheduleHoverHide() {
+  if (hoverHideTimer) clearTimeout(hoverHideTimer);
+  hoverHideTimer = setTimeout(() => {
+    hoverHideTimer = 0;
+    hideStylusCursor();
+  }, HOVER_HIDE_MS);
+}
+function eraserDiameter(scale = stageSize) {
+  return Math.max(14, (ERASER_DIAMETER_REF / 340) * scale);
+}
 function showStylusCursor(x, y) {
   if (!stylusCursorEl) return;
-  const d = Math.max(6, Math.round(baseBrushWidth()));
+  const erasing = traceTool === 'erase';
+  const d = erasing
+    ? Math.max(12, Math.round(eraserDiameter()))
+    : Math.max(6, Math.round(baseBrushWidth()));
   stylusCursorEl.style.width = `${d}px`;
   stylusCursorEl.style.height = `${d}px`;
   stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+  stylusCursorEl.classList.toggle('eraser', erasing);
   stylusCursorEl.classList.add('visible');
+  scheduleHoverHide();
 }
 function resetActiveStroke() {
   if (activePointerId !== null) {
     try { drawCanvas.releasePointerCapture(activePointerId); } catch (_) {}
   }
   traceDrawing = false;
+  traceErasing = false;
   activePointerType = null;
   activePointerId = null;
   if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
@@ -1758,6 +1786,50 @@ function undoLastStroke(fromEraser = false) {
   clearHeatScores();
   redrawUserStrokes();
   if (fromEraser) toast('Erased last stroke.', 1400);
+}
+// --- TRACE: eraser hit-testing (normalized stage coordinates) ------------------------------------
+function pointSegmentDistSq(px, py, ax, ay, bx, by) {
+  const dx = bx - ax, dy = by - ay;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / len2)) : 0;
+  const qx = ax + dx * t - px;
+  const qy = ay + dy * t - py;
+  return qx * qx + qy * qy;
+}
+function strokeHitsEraser(stroke, x, y, r2) {
+  if (!stroke.length) return false;
+  if (stroke.length === 1) {
+    const dx = stroke[0].x - x, dy = stroke[0].y - y;
+    return dx * dx + dy * dy <= r2;
+  }
+  for (let i = 1; i < stroke.length; i++) {
+    const a = stroke[i - 1], b = stroke[i];
+    if (pointSegmentDistSq(x, y, a.x, a.y, b.x, b.y) <= r2) return true;
+  }
+  return false;
+}
+function eraseStrokesAt(x, y, r2) {
+  if (!traceStrokes.length) return false;
+  let changed = false;
+  const keep = [];
+  for (let i = 0; i < traceStrokes.length; i++) {
+    if (strokeHitsEraser(traceStrokes[i], x, y, r2)) changed = true;
+    else keep.push(traceStrokes[i]);
+  }
+  if (changed) traceStrokes = keep;
+  return changed;
+}
+function eraseStrokesAlong(x0, y0, x1, y1) {
+  const r = (eraserDiameter() / 2) / Math.max(1, stageSize);
+  const r2 = r * r;
+  const dist = Math.hypot(x1 - x0, y1 - y0);
+  const steps = Math.max(1, Math.ceil(dist / Math.max(r * 0.6, 0.005)));
+  let changed = false;
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    if (eraseStrokesAt(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, r2)) changed = true;
+  }
+  return changed;
 }
 function strokeUsesPressure(s) {
   return !!(s && s.pen && state.prefs.penPressure && s.hasPressure);
@@ -2119,6 +2191,7 @@ function selectTraceGlyph(idx) {
   if (idx < 0 || idx >= ITEMS.length) return;
   traceIdx = idx;
   resetActiveStroke();
+  if (traceTool !== 'draw') { traceTool = 'draw'; syncTraceToolUI(); }
   traceStrokes = [];
   memReveal = false;
   stopReplay();
@@ -2160,8 +2233,18 @@ function initTracePointer() {
   drawCanvas.addEventListener('pointerenter', (e) => {
     if (e.pointerType === 'pen') hoverRect = drawCanvas.getBoundingClientRect();
   });
-  window.addEventListener('scroll', () => { hoverRect = null; }, { passive: true });
-  window.addEventListener('resize', () => { hoverRect = null; });
+  window.addEventListener('scroll', hideStylusCursor, { passive: true });
+  window.addEventListener('resize', hideStylusCursor);
+  window.addEventListener('blur', hideStylusCursor);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) hideStylusCursor();
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'pen') hideStylusCursor();
+  }, { passive: true });
+  window.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'pen') hideStylusCursor();
+  }, { capture: true, passive: true });
 
   drawCanvas.addEventListener('pointerdown', (e) => {
     const isPen = e.pointerType === 'pen';
@@ -2190,9 +2273,26 @@ function initTracePointer() {
         return;
       }
     }
-    if ((!e.isPrimary && !isPen) || traceDrawing) return;
+    if ((!e.isPrimary && !isPen) || traceDrawing || traceErasing) return;
     e.preventDefault();
     hideStylusCursor();
+    if (traceTool === 'erase') {
+      const wasReplay = replayRaf !== 0;
+      stopReplay();
+      const wasHeat = heatActive;
+      if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
+      stageRect = drawCanvas.getBoundingClientRect();
+      try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
+      traceErasing = true;
+      activePointerType = e.pointerType;
+      activePointerId = e.pointerId;
+      const ep = getNormPt(e, isPen);
+      eraserLastX = ep.x;
+      eraserLastY = ep.y;
+      const changed = eraseStrokesAlong(ep.x, ep.y, ep.x, ep.y);
+      if (changed || wasHeat || wasReplay) redrawUserStrokes();
+      return;
+    }
     if (heatActive) { clearHeatOverlay(); clearHeatScores(); redrawUserStrokes(); }
     stopReplay();
     stageRect = drawCanvas.getBoundingClientRect();
@@ -2223,10 +2323,25 @@ function initTracePointer() {
   drawCanvas.addEventListener('pointermove', (e) => {
     const isPen = e.pointerType === 'pen';
     if (isPen) markPenDetected();
+    if (traceErasing) {
+      if (activePointerId !== null && e.pointerId !== activePointerId) return;
+      e.preventDefault();
+      const pt = getNormPt(e, isPen);
+      if (eraseStrokesAlong(eraserLastX, eraserLastY, pt.x, pt.y)) redrawUserStrokes();
+      eraserLastX = pt.x;
+      eraserLastY = pt.y;
+      return;
+    }
     // Stylus hover preview (Apple Pencil Pro/M2+, S Pen)
     if (isPen && !traceDrawing && e.buttons === 0) {
       if (!hoverRect) hoverRect = drawCanvas.getBoundingClientRect();
-      showStylusCursor(e.clientX - hoverRect.left, e.clientY - hoverRect.top);
+      const x = e.clientX - hoverRect.left;
+      const y = e.clientY - hoverRect.top;
+      if (x < 0 || y < 0 || x > hoverRect.width || y > hoverRect.height) {
+        hideStylusCursor();
+        return;
+      }
+      showStylusCursor(x, y);
       return;
     }
     if (!traceDrawing || !currentStroke) return;
@@ -2282,12 +2397,25 @@ function initTracePointer() {
     currentStroke = null;
     stageRect = null;
   }
-  drawCanvas.addEventListener('pointerup', endDraw);
+  function endErase(e) {
+    if (!traceErasing) return;
+    if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
+    resetActiveStroke();
+  }
+  drawCanvas.addEventListener('pointerup', (e) => {
+    if (traceErasing) endErase(e);
+    else endDraw(e);
+    hideStylusCursor();
+  });
   drawCanvas.addEventListener('pointercancel', (e) => {
     hideStylusCursor();
-    endDraw(e);
+    if (traceErasing) endErase(e);
+    else endDraw(e);
   });
   drawCanvas.addEventListener('pointerleave', hideStylusCursor);
+  drawCanvas.addEventListener('pointerout', (e) => {
+    if (e.pointerType === 'pen') hideStylusCursor();
+  });
 }
 
 // --- MATRIX (letter grid and vowel-sign table) ---------------------------------------------------
@@ -3191,6 +3319,25 @@ function syncTraceModeUI() {
         + ' from memory, then tap <strong style="font-size:inherit">Check my letter</strong>.';
   }
 }
+function syncTraceToolUI() {
+  const btn = $('btn-eraser');
+  if (btn) {
+    const on = traceTool === 'erase';
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
+  drawCanvas.classList.toggle('eraser', traceTool === 'erase');
+}
+function setTraceTool(tool) {
+  const next = tool === 'erase' ? 'erase' : 'draw';
+  if (next === traceTool) return;
+  traceTool = next;
+  stopReplay();
+  resetActiveStroke();
+  if (!heatActive) redrawUserStrokes();
+  hideStylusCursor();
+  syncTraceToolUI();
+}
 function setTraceMode(m) {
   if (m === traceMode) return;
   traceMode = m;
@@ -3198,10 +3345,7 @@ function setTraceMode(m) {
   memReveal = false;
   persistState();
   stopReplay();
-  traceDrawing = false;
-  if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
-  currentStroke = null;
-  stageRect = null;
+  resetActiveStroke();
   clearHeatOverlay();
   clearHeatScores();
   traceStrokes = [];
@@ -3522,6 +3666,7 @@ function syncTraceControls() {
   $('stylus-only-toggle').checked = state.prefs.stylusOnly;
   $('stylus-pressure-toggle').checked = state.prefs.penPressure;
   if (stylusBarEl) stylusBarEl.hidden = !(penDetected || state.prefs.stylusOnly);
+  syncTraceToolUI();
 }
 function resetQuizState() {
   qState = null;
@@ -3725,6 +3870,9 @@ $('trace-picker').addEventListener('click', (e) => {
 });
 $('btn-analyze').addEventListener('click', analyzeTrace);
 $('btn-undo').addEventListener('click', () => undoLastStroke(false));
+$('btn-eraser').addEventListener('click', () => {
+  setTraceTool(traceTool === 'erase' ? 'draw' : 'erase');
+});
 $('btn-clear').addEventListener('click', () => {
   if (!traceStrokes.length && !heatActive && !memReveal && !traceDrawing && !currentStroke) return;
   stopReplay();
