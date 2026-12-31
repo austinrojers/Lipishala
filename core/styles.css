@@ -693,9 +693,72 @@ main {
 }
 
 /* ---- Trace: drawing canvas, controls, heat-map and letter picker --------------------------- */
+.trace-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.trace-nav-btns {
+  display: flex;
+  gap: 6px;
+}
+.pad-pos-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+.pad-pos-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 0 5px 0 6px;
+  user-select: none;
+}
+.pad-pos-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  width: 32px;
+  height: 28px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  transition: background .14s, color .14s, box-shadow .14s, transform .1s;
+}
+.pad-pos-btn svg {
+  width: 18px;
+  height: 14px;
+  display: block;
+}
+.pad-pos-btn:active {
+  transform: scale(0.95);
+}
+@media (hover: hover) and (pointer: fine) {
+  .pad-pos-btn:hover {
+    color: var(--text);
+  }
+}
+.pad-pos-btn.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: var(--shadow-sm);
+}
+.pad-pos-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
 .trace-layout {
   display: grid;
-  grid-template-columns: minmax(290px,460px) 1fr;
+  grid-template-columns: minmax(290px,460px) minmax(0,1fr);
+  grid-template-areas: "canvas side";
   gap: 18px;
   align-items: start;
 }
@@ -703,7 +766,81 @@ main {
   min-width: 0;
 }
 .canvas-card {
+  grid-area: canvas;
   padding: 14px;
+  min-width: 0;
+}
+.trace-side {
+  grid-area: side;
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+.trace-info-card,
+.trace-picker-card {
+  min-width: 0;
+}
+
+/* Large screens (> 860px): alternate scratch pad positions */
+@media (min-width: 861px) {
+  .trace-layout[data-pad-pos="right"] {
+    grid-template-columns: minmax(0,1fr) minmax(290px,460px);
+    grid-template-areas: "side canvas";
+  }
+  /* Medium tablets (861px–1023px): centered pad above side-by-side info & picker */
+  .trace-layout[data-pad-pos="center"] {
+    grid-template-columns: minmax(0,1fr) minmax(0,1fr);
+    grid-template-areas:
+      "canvas canvas"
+      "info picker";
+  }
+  .trace-layout[data-pad-pos="center"] .trace-side {
+    display: contents;
+  }
+  .trace-layout[data-pad-pos="center"] .trace-info-card {
+    grid-area: info;
+  }
+  .trace-layout[data-pad-pos="center"] .trace-picker-card {
+    grid-area: picker;
+  }
+  .trace-layout[data-pad-pos="center"] .canvas-card {
+    width: 100%;
+    max-width: 500px;
+    justify-self: center;
+  }
+}
+
+/* Wide tablets & laptops (>= 1024px): balanced 3-column layout for Middle position */
+@media (min-width: 1024px) {
+  .trace-layout[data-pad-pos="center"] {
+    grid-template-columns: minmax(0,1fr) clamp(360px, 39vw, 460px) minmax(0,1fr);
+    grid-template-areas: "info canvas picker";
+  }
+  .trace-layout[data-pad-pos="center"] .canvas-card {
+    max-width: none;
+    justify-self: stretch;
+  }
+  .trace-layout[data-pad-pos="center"] .glyph-info-head {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 10px;
+  }
+  .trace-layout[data-pad-pos="center"] .v-pair {
+    align-items: center;
+  }
+  .trace-layout[data-pad-pos="center"] .v-row {
+    justify-content: center;
+  }
+  .trace-layout[data-pad-pos="center"] #tr-tip {
+    text-align: center;
+  }
+  .trace-layout[data-pad-pos="center"] #tr-look-wrap {
+    justify-content: center;
+  }
+  .trace-layout[data-pad-pos="center"] .picker-grid {
+    max-height: 380px;
+  }
 }
 .canvas-head {
   display: flex;
@@ -2255,6 +2392,10 @@ main {
     min-height: 40px;
     padding: 8px 12px;
   }
+  .pad-pos-btn {
+    min-width: 40px;
+    height: 36px;
+  }
   .pill,
   .seg-btn,
   .toggle-chip,
@@ -2396,8 +2537,25 @@ main {
 
 /* ---- Responsive layout: tablets and phones ------------------------------------------------- */
 @media (max-width: 860px) {
+  .large-screen-only {
+    display: none !important;
+  }
   .trace-layout {
     grid-template-columns: minmax(0,1fr);
+    grid-template-areas:
+      "canvas"
+      "side";
+  }
+  .canvas-card,
+  .trace-side {
+    width: 100%;
+    max-width: 640px;
+    justify-self: center;
+  }
+  .trace-controls,
+  .heat-legend,
+  .stylus-bar {
+    justify-content: center;
   }
   .home-grid {
     grid-template-columns: 1fr;

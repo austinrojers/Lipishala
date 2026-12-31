@@ -582,8 +582,10 @@ const LEGACY = LANG.legacyProgress || null; // progress saved by older single-la
 const SAVE_VERSION = 1;
 const THEMES = ['system', 'light', 'dark'];
 const ICON_THEMES = ['auto', 'light', 'dark'];
+const PAD_POSITIONS = ['left', 'center', 'right'];
 const THEME_KEY = 'lipishala-theme'; // shared light/dark theme across languages
 const ICON_THEME_KEY = 'lipishala-icon-theme'; // shared light/dark app icon override across languages
+const PAD_POS_KEY = 'lipishala-pad-pos'; // shared scratch pad layout on large screens
 function saveThemePref(theme) {
   try {
     if (theme === 'system') localStorage.removeItem(THEME_KEY);
@@ -596,6 +598,12 @@ function saveIconThemePref(iconTheme) {
     else localStorage.setItem(ICON_THEME_KEY, iconTheme);
   } catch (_) {}
 }
+function savePadPosPref(pos) {
+  try {
+    if (pos === 'left') localStorage.removeItem(PAD_POS_KEY);
+    else localStorage.setItem(PAD_POS_KEY, pos);
+  } catch (_) {}
+}
 const TRACE_MODES = ['trace', 'memory'];
 // "Daily new letters" choices; the last one ("All") is the number of letters in the pack
 const DAILY_NEW_OPTIONS = Array.from(new Set([6, 12, 20, ITEMS.length])).sort((a, b) => a - b);
@@ -606,11 +614,14 @@ initLanguageMenu();
 function defaultState() {
   let initialTheme = 'system';
   let initialIconTheme = 'auto';
+  let initialPadPos = 'left';
   try {
     const pickerTheme = localStorage.getItem(THEME_KEY);
     if (pickerTheme === 'light' || pickerTheme === 'dark') initialTheme = pickerTheme;
     const savedIcon = localStorage.getItem(ICON_THEME_KEY);
     if (savedIcon === 'light' || savedIcon === 'dark') initialIconTheme = savedIcon;
+    const savedPadPos = localStorage.getItem(PAD_POS_KEY);
+    if (PAD_POSITIONS.includes(savedPadPos)) initialPadPos = savedPadPos;
   } catch (_) {}
   return {
     theme: initialTheme,
@@ -634,6 +645,7 @@ function defaultState() {
       traceMode: 'trace', // 'trace' over the guide, or write from 'memory'
       stylusOnly: false, // when a stylus is used, ignore finger/palm touches
       penPressure: true, // vary ink width using stylus pressure
+      padPosition: initialPadPos, // 'left' | 'center' | 'right' (large screens only)
     },
     cards: {}, // letterIdx → see newCard()
     writing: {}, // letterIdx → see newWriting()
@@ -736,6 +748,7 @@ function fromSaved(raw) {
     traceMode: TRACE_MODES.includes(prefs.traceMode) ? prefs.traceMode : d.traceMode,
     stylusOnly: asBool(prefs.stylusOnly, d.stylusOnly),
     penPressure: asBool(prefs.penPressure, d.penPressure),
+    padPosition: PAD_POSITIONS.includes(prefs.padPosition) ? prefs.padPosition : d.padPosition,
   };
 
   for (const [ch, c] of Object.entries(raw.cards || {})) {
@@ -796,6 +809,8 @@ function loadState() {
         if (pickerTheme === 'light' || pickerTheme === 'dark') saved.theme = pickerTheme;
         const savedIcon = localStorage.getItem(ICON_THEME_KEY);
         if (savedIcon === 'light' || savedIcon === 'dark') saved.iconTheme = savedIcon;
+        const savedPadPos = localStorage.getItem(PAD_POS_KEY);
+        if (PAD_POSITIONS.includes(savedPadPos)) saved.prefs.padPosition = savedPadPos;
       } catch (_) {}
       // Saved straight back so progress imported from a legacy key is kept under the new one
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(toSaved(saved))); } catch (_) {}
@@ -3705,6 +3720,7 @@ function openSettings() {
   $('st-q-acc').textContent = quizAcc;
   $('theme-select').value = state.theme;
   $('icon-theme-select').value = state.iconTheme;
+  $('pad-pos-select').value = state.prefs.padPosition;
   renderTranslitPicker();
   state.dailyNewLimit = snapNewLimit(state.dailyNewLimit);
   $('new-limit-select').value = String(state.dailyNewLimit);
@@ -3742,6 +3758,37 @@ function exportProgress() {
   toast('Progress JSON exported.');
 }
 
+function applyPadPosition(resize = false) {
+  const pos = PAD_POSITIONS.includes(state.prefs.padPosition) ? state.prefs.padPosition : 'left';
+  state.prefs.padPosition = pos;
+  const layout = $('trace-layout');
+  if (layout) layout.dataset.padPos = pos;
+  document.querySelectorAll('#pad-pos-control .pad-pos-btn').forEach((btn) => {
+    const on = btn.dataset.padPos === pos;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+  const sel = $('pad-pos-select');
+  if (sel) sel.value = pos;
+  if (resize && currentTab === 'trace') {
+    hideStylusCursor();
+    requestAnimationFrame(() => {
+      if (resizeTraceCanvas()) {
+        stopReplay();
+        renderTemplateCache(true);
+        if (!heatActive) redrawUserStrokes();
+      }
+    });
+  }
+}
+function setPadPosition(pos) {
+  const next = PAD_POSITIONS.includes(pos) ? pos : 'left';
+  if (next === state.prefs.padPosition) return;
+  state.prefs.padPosition = next;
+  savePadPosPref(next);
+  persistState();
+  applyPadPosition(true);
+}
 function syncTraceControls() {
   $('trace-grid-toggle').checked = state.prefs.showGrid;
   $('guide-opacity').value = state.prefs.guideOpacity;
@@ -3752,6 +3799,7 @@ function syncTraceControls() {
   $('stylus-pressure-toggle').checked = state.prefs.penPressure;
   if (stylusBarEl) stylusBarEl.hidden = !(penDetected || state.prefs.stylusOnly);
   syncTraceToolUI();
+  applyPadPosition(true);
 }
 function resetQuizState() {
   qState = null;
@@ -3849,6 +3897,7 @@ function importProgressFile(file) {
         state = inc;
         saveThemePref(state.theme);
         saveIconThemePref(state.iconTheme);
+        savePadPosPref(state.prefs.padPosition);
         invalidateMixupsCache();
         clearTraceCanvasState();
       } else {
@@ -3892,6 +3941,9 @@ $('icon-theme-select').addEventListener('change', (e) => {
   saveIconThemePref(state.iconTheme);
   persistState();
   applyIconTheme();
+});
+$('pad-pos-select').addEventListener('change', (e) => {
+  setPadPosition(e.target.value);
 });
 $('translit-picker').addEventListener('change', (e) => {
   if (!e.target || e.target.type !== 'checkbox') return;
@@ -4053,6 +4105,9 @@ $('stylus-pressure-toggle').addEventListener('change', (e) => {
   persistState();
   if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
   redrawUserStrokes();
+});
+document.querySelectorAll('#pad-pos-control .pad-pos-btn').forEach((btn) => {
+  btn.addEventListener('click', () => setPadPosition(btn.dataset.padPos));
 });
 syncTraceControls();
 
