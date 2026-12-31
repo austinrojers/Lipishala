@@ -1509,6 +1509,7 @@ let traceTool = 'draw'; // 'draw' or 'erase'
 let traceErasing = false;
 let eraserLastX = 0, eraserLastY = 0;
 const ERASER_DIAMETER_REF = 32; // px on the 340px reference stage
+const ERASER_CURSOR_SIZE = 26; // px, matches the white eraser CSS cursor
 let heatActive = false;
 let replayRaf = 0;
 let cachedCharIdx = -1;
@@ -1740,7 +1741,7 @@ function markPenDetected() {
 function hideStylusCursor() {
   if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = 0; }
   hoverRect = null;
-  if (stylusCursorEl) stylusCursorEl.classList.remove('visible');
+  if (stylusCursorEl) stylusCursorEl.classList.remove('visible', 'eraser-press');
 }
 // Some tablets stop sending pen hover events when the stylus lifts away instead of firing pointerleave.
 function scheduleHoverHide() {
@@ -1760,14 +1761,27 @@ function showStylusCursor(x, y) {
   stylusCursorEl.style.width = `${d}px`;
   stylusCursorEl.style.height = `${d}px`;
   stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+  stylusCursorEl.classList.remove('eraser-press');
   stylusCursorEl.classList.toggle('eraser', traceTool === 'erase');
   stylusCursorEl.classList.add('visible');
   scheduleHoverHide();
+}
+// Native CSS cursors disappear while a pen/touch is in contact, so draw the white eraser symbol in
+// the DOM during an active erase stroke.
+function showEraserPressCursor(x, y) {
+  if (!stylusCursorEl) return;
+  if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = 0; }
+  stylusCursorEl.style.width = `${ERASER_CURSOR_SIZE}px`;
+  stylusCursorEl.style.height = `${ERASER_CURSOR_SIZE}px`;
+  stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
+  stylusCursorEl.classList.remove('eraser');
+  stylusCursorEl.classList.add('eraser-press', 'visible');
 }
 function resetActiveStroke() {
   if (activePointerId !== null) {
     try { drawCanvas.releasePointerCapture(activePointerId); } catch (_) {}
   }
+  drawCanvas.classList.remove('erasing');
   traceDrawing = false;
   traceErasing = false;
   activePointerType = null;
@@ -2249,10 +2263,10 @@ function initTracePointer() {
     if (document.hidden) hideStylusCursor();
   });
   window.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'pen') hideStylusCursor();
+    if (e.pointerType !== 'pen' && !traceErasing) hideStylusCursor();
   }, { passive: true });
   window.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'pen') hideStylusCursor();
+    if (e.pointerType !== 'pen' && !traceErasing) hideStylusCursor();
   }, { capture: true, passive: true });
 
   drawCanvas.addEventListener('pointerdown', (e) => {
@@ -2293,8 +2307,10 @@ function initTracePointer() {
       stageRect = drawCanvas.getBoundingClientRect();
       try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
       traceErasing = true;
+      drawCanvas.classList.add('erasing');
       activePointerType = e.pointerType;
       activePointerId = e.pointerId;
+      showEraserPressCursor(e.clientX - stageRect.left, e.clientY - stageRect.top);
       const ep = getNormPt(e, isPen);
       eraserLastX = ep.x;
       eraserLastY = ep.y;
@@ -2335,6 +2351,7 @@ function initTracePointer() {
     if (traceErasing) {
       if (activePointerId !== null && e.pointerId !== activePointerId) return;
       e.preventDefault();
+      if (stageRect) showEraserPressCursor(e.clientX - stageRect.left, e.clientY - stageRect.top);
       const pt = getNormPt(e, isPen);
       if (eraseStrokesAlong(eraserLastX, eraserLastY, pt.x, pt.y)) redrawUserStrokes();
       eraserLastX = pt.x;
@@ -2421,9 +2438,11 @@ function initTracePointer() {
     if (traceErasing) endErase(e);
     else endDraw(e);
   });
-  drawCanvas.addEventListener('pointerleave', hideStylusCursor);
+  drawCanvas.addEventListener('pointerleave', () => {
+    if (!traceErasing) hideStylusCursor();
+  });
   drawCanvas.addEventListener('pointerout', (e) => {
-    if (e.pointerType === 'pen') hideStylusCursor();
+    if (e.pointerType === 'pen' && !traceErasing) hideStylusCursor();
   });
 }
 
