@@ -1800,12 +1800,84 @@ function undoLastStroke(fromEraser = false) {
   if (fromEraser) toast('Erased last stroke.', 1400);
 }
 // --- TRACE: area eraser (normalized stage coordinates) --------------------------------------------
-// Removes only the points inside the eraser circle and splits a stroke into separate pieces when
-// the erased area cuts through its middle.
+// Removes the portions of strokes inside the eraser circle and splits a stroke when the erased
+// area cuts through its middle. Segments are clipped too, so sparse fast strokes erase cleanly.
 function copyStrokeMeta(from, to) {
   if (from.pen) to.pen = true;
   if (from.hasPressure) to.hasPressure = true;
   return to;
+}
+function strokePointDistSq(pt, x, y) {
+  const dx = pt.x - x, dy = pt.y - y;
+  return dx * dx + dy * dy;
+}
+// Returns the [0, 1] parameter range where segment a→b lies inside the eraser circle, if any.
+function segmentCircleRange(a, b, x, y, r2) {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const fx = a.x - x, fy = a.y - y;
+  const aa = dx * dx + dy * dy;
+  if (aa === 0) return null;
+  const bb = 2 * (fx * dx + fy * dy);
+  const cc = fx * fx + fy * fy - r2;
+  const disc = bb * bb - 4 * aa * cc;
+  if (disc <= 0) return null;
+  const root = Math.sqrt(disc);
+  const lo = Math.max(0, (-bb - root) / (2 * aa));
+  const hi = Math.min(1, (-bb + root) / (2 * aa));
+  return lo < hi ? [lo, hi] : null;
+}
+function strokeTouchesEraser(stroke, x, y, r2) {
+  if (!stroke.length) return false;
+  if (strokePointDistSq(stroke[0], x, y) < r2) return true;
+  for (let i = 1; i < stroke.length; i++) {
+    if (strokePointDistSq(stroke[i], x, y) < r2) return true;
+    if (segmentCircleRange(stroke[i - 1], stroke[i], x, y, r2)) return true;
+  }
+  return false;
+}
+function interpolateStrokePoint(a, b, t) {
+  const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
+  if (a.p !== undefined || b.p !== undefined) {
+    const pa = typeof a.p === 'number' ? a.p : 0.5;
+    const pb = typeof b.p === 'number' ? b.p : 0.5;
+    pt.p = pa + (pb - pa) * t;
+  }
+  return pt;
+}
+function clipStrokeOutsideCircle(stroke, x, y, r2) {
+  const pieces = [];
+  let piece = null;
+  const addPoint = (pt) => {
+    if (!piece) {
+      piece = copyStrokeMeta(stroke, []);
+      pieces.push(piece);
+    }
+    piece.push(pt);
+  };
+  const endPiece = () => { piece = null; };
+  const first = stroke[0];
+  if (strokePointDistSq(first, x, y) >= r2) addPoint(first);
+  for (let i = 1; i < stroke.length; i++) {
+    const a = stroke[i - 1], b = stroke[i];
+    const range = segmentCircleRange(a, b, x, y, r2);
+    if (!range) {
+      if (strokePointDistSq(b, x, y) < r2) {
+        endPiece();
+      } else {
+        if (!piece) addPoint(a); // segment starts on the circle boundary
+        addPoint(b);
+      }
+      continue;
+    }
+    const lo = range[0], hi = range[1];
+    if (lo > 1e-6) addPoint(interpolateStrokePoint(a, b, lo));
+    endPiece();
+    if (hi < 1 - 1e-6) {
+      addPoint(interpolateStrokePoint(a, b, hi));
+      addPoint(b);
+    }
+  }
+  return pieces;
 }
 function eraseStrokesAt(x, y, r2) {
   if (!traceStrokes.length) return false;
@@ -1813,31 +1885,14 @@ function eraseStrokesAt(x, y, r2) {
   let changed = false;
   for (let i = 0; i < traceStrokes.length; i++) {
     const stroke = traceStrokes[i];
-    let touched = false;
-    for (let j = 0; j < stroke.length; j++) {
-      const dx = stroke[j].x - x, dy = stroke[j].y - y;
-      if (dx * dx + dy * dy <= r2) { touched = true; break; }
-    }
-    if (!touched) {
+    if (!strokeTouchesEraser(stroke, x, y, r2)) {
       if (next) next.push(stroke);
       continue;
     }
     if (!next) next = traceStrokes.slice(0, i);
     changed = true;
-    let piece = null;
-    for (let j = 0; j < stroke.length; j++) {
-      const pt = stroke[j];
-      const dx = pt.x - x, dy = pt.y - y;
-      if (dx * dx + dy * dy <= r2) {
-        piece = null; // gap: any following points start a separate piece
-        continue;
-      }
-      if (!piece) {
-        piece = copyStrokeMeta(stroke, []);
-        next.push(piece);
-      }
-      piece.push(pt);
-    }
+    const pieces = clipStrokeOutsideCircle(stroke, x, y, r2);
+    for (let j = 0; j < pieces.length; j++) next.push(pieces[j]);
   }
   if (changed) traceStrokes = next;
   return changed;
@@ -2429,14 +2484,16 @@ function initTracePointer() {
     resetActiveStroke();
   }
   drawCanvas.addEventListener('pointerup', (e) => {
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
     if (traceErasing) endErase(e);
     else endDraw(e);
     hideStylusCursor();
   });
   drawCanvas.addEventListener('pointercancel', (e) => {
-    hideStylusCursor();
+    if (activePointerId !== null && e.pointerId !== activePointerId) return;
     if (traceErasing) endErase(e);
     else endDraw(e);
+    hideStylusCursor();
   });
   drawCanvas.addEventListener('pointerleave', () => {
     if (!traceErasing) hideStylusCursor();
