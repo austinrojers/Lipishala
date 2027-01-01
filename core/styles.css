@@ -1241,13 +1241,15 @@ body.trace-fs-lock {
   overflow: hidden !important;
   overscroll-behavior: none;
 }
-/* Keep the page geometry in place for scroll restoration, but remove chrome from view and focus order. */
+/* Keep page geometry intact for scroll restoration, and remove all chrome from view & Tab order. */
 html.trace-fs-lock body > .app-header,
 html.trace-fs-lock body > .bottom-nav,
+html.trace-fs-lock body > main > .session-bar,
 html.trace-fs-lock body > main > .view:not(#view-trace) {
   visibility: hidden !important;
   pointer-events: none !important;
 }
+
 #view-trace.trace-fullscreen {
   position: fixed;
   inset: 0;
@@ -1257,30 +1259,35 @@ html.trace-fs-lock body > main > .view:not(#view-trace) {
   height: 100dvh;
   max-width: none;
   margin: 0;
-  padding:
-    max(6px, env(safe-area-inset-top))
-    max(8px, env(safe-area-inset-right))
-    max(6px, env(safe-area-inset-bottom))
-    max(8px, env(safe-area-inset-left));
+  padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 4px;
   overflow: hidden;
   background: var(--bg);
   animation: none;
   overscroll-behavior: none;
 }
+
+/* Fullscreen header bar */
 #view-trace.trace-fullscreen .section-head {
   flex: 0 0 auto;
   position: relative;
   margin: 0;
   min-width: 0;
   min-height: 0;
+  padding:
+    max(8px, env(safe-area-inset-top))
+    max(14px, env(safe-area-inset-right))
+    8px
+    max(14px, env(safe-area-inset-left));
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 10px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  box-shadow: var(--shadow-sm);
 }
 #view-trace.trace-fullscreen .section-head > div:first-child {
   display: none;
@@ -1291,13 +1298,16 @@ html.trace-fs-lock body > main > .view:not(#view-trace) {
   z-index: auto;
   flex: 0 0 auto;
   display: none;
+  padding: 3px;
   background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
 }
 #view-trace.trace-fullscreen:not(.pad-word) #pad-pos-control {
   display: inline-flex !important;
 }
 #view-trace.trace-fullscreen .pad-pos-label {
-  display: none;
+  display: inline;
 }
 #view-trace.trace-fullscreen .trace-head-actions {
   display: flex;
@@ -1305,21 +1315,32 @@ html.trace-fs-lock body > main > .view:not(#view-trace) {
   min-width: 0;
   align-items: center;
   flex-wrap: nowrap;
-  gap: 4px;
+  gap: 8px;
+}
+#view-trace.trace-fullscreen.pad-word .trace-head-actions {
+  flex: 1 1 auto;
+}
+#view-trace.trace-fullscreen.pad-word #word-pad-back {
+  margin-right: auto;
 }
 #view-trace.trace-fullscreen .trace-nav-btns {
   display: flex;
   flex-shrink: 0;
-  gap: 4px;
+  gap: 6px;
 }
 #view-trace.trace-fullscreen .trace-head-actions .btn {
-  padding: 4px 8px;
-  min-height: 28px;
-  font-size: 11.5px;
+  min-height: 34px;
+  padding: 5px 12px;
+  font-size: 12.5px;
   white-space: nowrap;
 }
+#view-trace.trace-fullscreen .trace-fs-toggle {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
 .trace-fs-toggle {
-  gap: 5px;
+  gap: 6px;
 }
 .trace-fs-toggle svg {
   width: 15px;
@@ -1335,16 +1356,20 @@ html.trace-fs-lock body > main > .view:not(#view-trace) {
 #view-trace.trace-fullscreen .trace-fs-toggle .fs-icon-exit {
   display: block;
 }
-@media (max-width: 520px) {
+@media (max-width: 600px) {
+  #view-trace.trace-fullscreen .pad-pos-label {
+    display: none;
+  }
   .trace-fs-toggle .fs-label {
     display: none;
   }
   .trace-fs-toggle {
-    padding-left: 8px;
-    padding-right: 8px;
+    padding-left: 9px;
+    padding-right: 9px;
   }
 }
 
+/* Workspace grid */
 #view-trace.trace-fullscreen #trace-layout {
   position: relative;
   display: grid;
@@ -1354,7 +1379,12 @@ html.trace-fs-lock body > main > .view:not(#view-trace) {
   margin: 0;
   min-width: 0;
   min-height: 0;
-  gap: 4px;
+  padding:
+    12px
+    max(14px, env(safe-area-inset-right))
+    max(12px, env(safe-area-inset-bottom))
+    max(14px, env(safe-area-inset-left));
+  gap: 10px 14px;
   align-items: stretch;
   overflow: hidden;
 }
@@ -1377,639 +1407,715 @@ html.trace-fs-lock body > main > .view:not(#view-trace) {
 #view-trace.trace-fullscreen .trace-picker-card {
   display: none !important;
 }
-#view-trace.trace-fullscreen #tr-tip,
 #view-trace.trace-fullscreen #tr-look-wrap {
   display: none !important;
 }
 
-/* Shared placements for flattened fullscreen grid children */
-#view-trace.trace-fullscreen .canvas-stage {
-  grid-area: stage;
-}
-#view-trace.trace-fullscreen #trace-mode {
-  grid-area: mode;
-}
-#view-trace.trace-fullscreen #mem-prompt {
-  grid-area: memprompt;
-}
-#view-trace.trace-fullscreen .canvas-head {
-  grid-area: canvashead;
-}
-#view-trace.trace-fullscreen .trace-controls {
-  grid-area: controls;
-}
-#view-trace.trace-fullscreen .trace-sliders {
-  grid-area: sliders;
-}
-#view-trace.trace-fullscreen .heat-panel {
-  grid-area: heat;
-}
-#view-trace.trace-fullscreen #stylus-bar {
-  grid-area: stylus;
-}
-#view-trace.trace-fullscreen .word-pad-head {
-  grid-area: wordhead;
-}
-#view-trace.trace-fullscreen:not(.pad-word) .trace-info-card {
-  grid-area: info;
-}
+/* Grid area bindings */
+#view-trace.trace-fullscreen .canvas-stage { grid-area: stage; }
+#view-trace.trace-fullscreen #trace-mode { grid-area: mode; }
+#view-trace.trace-fullscreen #mem-prompt { grid-area: memprompt; }
+#view-trace.trace-fullscreen .canvas-head { grid-area: canvashead; }
+#view-trace.trace-fullscreen .trace-controls { grid-area: controls; }
+#view-trace.trace-fullscreen .trace-sliders { grid-area: sliders; }
+#view-trace.trace-fullscreen .heat-panel { grid-area: heat; }
+#view-trace.trace-fullscreen #stylus-bar { grid-area: stylus; }
+#view-trace.trace-fullscreen .word-pad-head { grid-area: wordhead; }
+#view-trace.trace-fullscreen:not(.pad-word) .trace-info-card { grid-area: info; }
 
-/* Fullscreen card / control surfaces (compact, theme-aware) */
+/* Cohesive surface styling for every fullscreen module */
+#view-trace.trace-fullscreen .canvas-stage {
+  border-radius: 18px;
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow-sm);
+}
+#view-trace.trace-fullscreen .trace-info-card,
+#view-trace.trace-fullscreen .word-pad-head,
+#view-trace.trace-fullscreen .heat-panel {
+  margin: 0;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+  overflow-wrap: anywhere;
+}
 #view-trace.trace-fullscreen .trace-info-card,
 #view-trace.trace-fullscreen .word-pad-head {
-  margin: 0;
-  padding: 7px 8px;
-  border-radius: 11px;
-  min-width: 0;
-  min-height: 0;
-  overflow-wrap: anywhere;
-  box-shadow: none;
+  padding: 12px 14px;
 }
 #view-trace.trace-fullscreen:not(.pad-word) .trace-info-card {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  align-self: stretch;
+  gap: 6px;
 }
 #view-trace.trace-fullscreen .glyph-info-head {
   display: flex;
-  align-items: flex-start;
-  gap: 6px;
+  align-items: center;
+  gap: 12px;
   margin: 0;
-  min-width: 0;
 }
 #view-trace.trace-fullscreen .big-glyph-box {
-  width: 40px;
-  height: 40px;
-  border-radius: 10px;
-  font-size: 24px;
+  width: 60px;
+  height: 60px;
+  border-radius: 14px;
+  font-size: 34px;
   flex-shrink: 0;
 }
 #view-trace.trace-fullscreen .glyph-info-head > div:last-child {
   flex: 1 1 auto;
   min-width: 0;
-  overflow-wrap: anywhere;
-}
-#view-trace.trace-fullscreen .glyph-info-head > div:last-child > div {
-  overflow-wrap: anywhere;
 }
 #view-trace.trace-fullscreen #tr-sound {
-  font-size: 13px !important;
-  line-height: 1.25;
+  font-size: 16px !important;
+  line-height: 1.3;
 }
 #view-trace.trace-fullscreen #tr-bridge {
-  font-size: 11.5px !important;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  font-size: 13.5px !important;
+  line-height: 1.35;
 }
 #view-trace.trace-fullscreen #tr-meta {
-  font-size: 10px !important;
-  margin-top: 1px !important;
-  line-height: 1.25;
+  font-size: 11.5px !important;
+  margin-top: 2px !important;
+}
+#view-trace.trace-fullscreen #tr-tip {
+  margin: 2px 0 0 !important;
+  font-size: 12.5px !important;
+  line-height: 1.45;
+  color: var(--muted);
+}
+@media (max-height: 699px) and (orientation: landscape) {
+  #view-trace.trace-fullscreen #tr-tip,
+  #view-trace.trace-fullscreen .word-pad-note {
+    display: none;
+  }
 }
 #view-trace.trace-fullscreen .v-note {
-  margin-top: 3px;
-  font-size: 9.5px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.35;
 }
 #view-trace.trace-fullscreen .v-pair {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   max-width: 100%;
-  min-width: 0;
 }
 #view-trace.trace-fullscreen .v-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 1px 4px;
-  max-width: 100%;
-  min-width: 0;
-  line-height: 1.25;
-  overflow-wrap: anywhere;
+  gap: 2px 6px;
+  line-height: 1.3;
 }
 #view-trace.trace-fullscreen .v-lbl {
-  font-size: 8.5px;
-  letter-spacing: .02em;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: 9.5px;
+  letter-spacing: .03em;
 }
-#view-trace.trace-fullscreen .v-row .v-val {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 #view-trace.trace-fullscreen #trace-mode {
   margin: 0;
-  padding: 2px;
-  gap: 2px;
-  border-radius: 9px;
-  min-width: 0;
+  padding: 3px;
+  gap: 3px;
+  border-radius: 11px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
 }
 #view-trace.trace-fullscreen #trace-mode .seg-btn {
-  padding: 4px 5px;
-  min-height: 28px;
-  font-size: 11px;
-  line-height: 1.2;
-  border-radius: 7px;
-  min-width: 0;
-  overflow-wrap: anywhere;
+  padding: 6px 8px;
+  min-height: 34px;
+  font-size: 12.5px;
+  line-height: 1.25;
+  border-radius: 8px;
 }
 #view-trace.trace-fullscreen .mem-prompt {
   margin: 0;
-  padding: 5px 7px;
-  border-radius: 8px;
-  font-size: 10.5px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
-  min-width: 0;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.4;
 }
 #view-trace.trace-fullscreen .mem-prompt strong {
-  font-size: 11.5px;
+  font-size: 13.5px;
 }
 #view-trace.trace-fullscreen .canvas-head {
   margin: 0;
-  gap: 4px;
+  gap: 8px;
   flex-wrap: wrap;
-  justify-content: flex-start;
-  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
 }
 #view-trace.trace-fullscreen .canvas-head .tag {
-  font-size: 9.5px;
-  padding: 2px 5px;
+  font-size: 11px;
+  padding: 3px 8px;
 }
 #view-trace.trace-fullscreen .canvas-head .toggle-chip {
-  padding: 2px 5px !important;
-  font-size: 10px !important;
-  min-height: 24px !important;
-  gap: 3px;
+  padding: 4px 10px;
+  font-size: 11.5px;
+  gap: 6px;
 }
-#view-trace.trace-fullscreen .canvas-head .toggle-chip input {
-  width: 14px;
-  height: 14px;
-}
+/* Symmetrical 6-button action grid (zero orphans) */
 #view-trace.trace-fullscreen .trace-controls {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 7px;
   margin: 0;
-  gap: 3px;
   align-content: start;
-  justify-content: flex-start;
-  min-width: 0;
-  min-height: 0;
 }
 #view-trace.trace-fullscreen .trace-controls .btn {
-  padding: 4px 7px;
-  min-height: 28px;
-  font-size: 10.5px;
+  width: 100%;
+  min-height: 36px;
+  padding: 6px 10px;
+  font-size: 12.5px;
   line-height: 1.2;
-  border-radius: 7px;
-  min-width: 0;
-  white-space: normal;
+  justify-content: center;
+  text-align: center;
+  border-radius: 10px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #view-trace.trace-fullscreen .trace-sliders {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 14px;
   margin: 0;
-  padding: 0;
+  padding: 10px 12px;
   border-top: none;
-  gap: 6px;
-  min-width: 0;
-  min-height: 0;
-}
-#view-trace.trace-fullscreen .slider-label {
-  white-space: normal;
-  overflow: visible;
-  text-overflow: clip;
-  overflow-wrap: anywhere;
-  line-height: 1.15;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
 }
 #view-trace.trace-fullscreen .slider-row {
-  gap: 1px;
-  font-size: 9.5px;
-  min-width: 0;
+  gap: 4px;
+  font-size: 11.5px;
+}
+#view-trace.trace-fullscreen .slider-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #view-trace.trace-fullscreen .slider-row input[type="range"] {
-  height: 18px;
-  min-height: 0;
   margin: 0;
 }
 #view-trace.trace-fullscreen .heat-panel {
-  margin: 0;
-  padding: 5px 7px;
-  border-radius: 9px;
-  min-width: 0;
-  min-height: 0;
+  padding: 10px 12px;
 }
 #view-trace.trace-fullscreen .heat-scores {
-  gap: 4px;
-  margin-bottom: 3px;
+  gap: 8px;
+  margin-bottom: 8px;
 }
 #view-trace.trace-fullscreen .mini-stat {
-  padding: 2px 3px !important;
-  border-radius: 6px;
-  min-width: 0;
+  padding: 6px 8px;
+  border-radius: 9px;
+  border: 1px solid var(--border);
 }
 #view-trace.trace-fullscreen .mini-stat .k {
-  font-size: 8.5px;
-  line-height: 1.15;
-  white-space: normal;
-  overflow-wrap: anywhere;
+  font-size: 10px;
+  letter-spacing: .03em;
 }
 #view-trace.trace-fullscreen .mini-stat .v {
-  font-size: 12px;
-  line-height: 1.15;
-  margin-top: 0;
+  font-size: 16px;
+  margin-top: 1px;
 }
 #view-trace.trace-fullscreen .heat-legend {
-  gap: 2px 6px;
-  font-size: 8.5px;
-  line-height: 1.25;
+  gap: 4px 12px;
+  font-size: 11px;
   justify-content: flex-start;
 }
 #view-trace.trace-fullscreen .dot-lg {
-  width: 6px;
-  height: 6px;
-  margin-right: 2px;
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
 }
 #view-trace.trace-fullscreen #stylus-bar {
   margin: 0;
-  gap: 4px;
+  gap: 6px;
   align-items: center;
   justify-content: flex-start;
-  min-width: 0;
-  min-height: 0;
 }
 #view-trace.trace-fullscreen #stylus-bar .toggle-chip {
-  padding: 2px 6px;
-  font-size: 10px;
-  min-height: 24px;
-  gap: 3px;
+  padding: 4px 10px;
+  font-size: 11.5px;
 }
 #view-trace.trace-fullscreen .word-pad-head {
   display: flex;
-  flex-direction: column;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  justify-content: flex-start;
-  gap: 4px;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
   text-align: left;
 }
 #view-trace.trace-fullscreen .word-pad-head[hidden] {
   display: none;
 }
 #view-trace.trace-fullscreen .word-pad-label {
-  margin-bottom: 1px;
-  font-size: 9px;
+  margin-bottom: 2px;
+  font-size: 10px;
 }
 #view-trace.trace-fullscreen .word-pad-word {
-  font-size: clamp(18px, 2.1vw, 28px);
+  font-size: clamp(22px, 2.8vw, 34px);
   line-height: 1.15;
   overflow-wrap: anywhere;
 }
 #view-trace.trace-fullscreen .word-pad-details {
   min-width: 0;
-  text-align: left;
+  text-align: right;
 }
 #view-trace.trace-fullscreen .word-pad-tr {
-  font-size: 11px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  font-size: 12.5px;
+  line-height: 1.35;
 }
 #view-trace.trace-fullscreen .word-pad-bridge {
-  font-size: 10.5px;
-  line-height: 1.3;
-  overflow-wrap: anywhere;
+  font-size: 12px;
+  line-height: 1.35;
 }
 #view-trace.trace-fullscreen .word-pad-meaning {
-  font-size: 11.5px;
-  line-height: 1.3;
+  font-size: 13.5px;
+  line-height: 1.35;
 }
 #view-trace.trace-fullscreen .word-pad-note {
+  margin-top: 2px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+/* Rotate hint only in portrait fullscreen */
+#view-trace.trace-fullscreen .rotate-hint {
   display: none;
-}
-
-/* Letter landscape: pad full-height, explainer + controls in side rails */
-@media (orientation: landscape) {
-#view-trace.trace-fullscreen:not(.pad-word) #trace-layout {
-  grid-template-columns: var(--fs-pad-size, calc(100dvh - 64px)) minmax(0, 1fr) minmax(0, 1.05fr);
-  grid-template-rows: auto auto auto auto auto auto auto;
-  grid-template-areas:
-    "stage info mode"
-    "stage info memprompt"
-    "stage info canvashead"
-    "stage controls controls"
-    "stage sliders sliders"
-    "stage heat heat"
-    "stage stylus stylus";
-  align-content: stretch;
-}
-#view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="right"] {
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) var(--fs-pad-size, calc(100dvh - 64px));
-  grid-template-areas:
-    "mode info stage"
-    "memprompt info stage"
-    "canvashead info stage"
-    "controls controls stage"
-    "sliders sliders stage"
-    "heat heat stage"
-    "stylus stylus stage";
-}
-#view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] {
-  grid-template-columns: minmax(0, 1fr) var(--fs-pad-size, calc(100dvh - 64px)) minmax(0, 1.05fr);
-  grid-template-rows: auto auto auto auto auto auto;
-  grid-template-areas:
-    "info stage mode"
-    "info stage memprompt"
-    "info stage canvashead"
-    "sliders stage controls"
-    "heat stage controls"
-    "stylus stage controls";
-}
-#view-trace.trace-fullscreen:not(.pad-word) .canvas-stage {
-  width: 100%;
-  height: 100%;
+  margin: 0;
   max-width: none;
-  max-height: 100%;
-  margin: 0;
-  justify-self: stretch;
-  align-self: stretch;
-  aspect-ratio: 1 / 1;
-  border-radius: 14px;
-}
-#view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .trace-sliders {
-  grid-template-columns: minmax(0, 1fr);
-}
-#view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .heat-scores {
-  grid-template-columns: minmax(0, 1fr);
-  gap: 2px;
-}
-#view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .mini-stat {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 4px;
-  padding: 1px 3px !important;
-}
+  padding: 7px 11px;
+  font-size: 12px;
+  border-radius: 11px;
 }
 
-/* Word landscape (short screens): wide centred pad with compact side rails */
-#view-trace.trace-fullscreen.pad-word #trace-layout {
-  --fs-word-rail: clamp(96px, 11vw, 118px);
-  grid-template-columns: var(--fs-word-rail) minmax(0, 1fr) var(--fs-word-rail);
-  grid-template-rows: auto auto auto auto auto;
-  grid-template-areas:
-    "controls mode wordhead"
-    "controls stage wordhead"
-    "sliders stage heat"
-    "canvashead memprompt heat"
-    "stylus stylus stylus";
-  column-gap: 5px;
-  row-gap: 4px;
-  align-content: center;
-}
-#view-trace.trace-fullscreen.pad-word .canvas-stage {
-  width: 100%;
-  height: auto;
-  max-width: 100%;
-  max-height: none;
-  min-height: auto;
-  margin: 0;
-  justify-self: stretch;
-  align-self: center;
-  aspect-ratio: 5 / 2;
-  border-radius: 14px;
-}
-#view-trace.trace-fullscreen.pad-word #trace-layout .canvas-stage {
-  min-height: auto;
-  max-height: none;
-}
-#view-trace.trace-fullscreen.pad-word #trace-layout .word-pad-head {
-  min-height: auto;
-}
-#view-trace.trace-fullscreen.pad-word #trace-layout .word-pad-head > * {
-  flex-shrink: 0;
-  min-height: auto;
-}
-#view-trace.trace-fullscreen.pad-word .trace-sliders {
-  grid-template-columns: minmax(0, 1fr);
-}
-@media (orientation: landscape) and (max-height: 599px) {
-  #view-trace.trace-fullscreen.pad-word #trace-layout {
-    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
-    align-content: stretch;
+/* ---- Letter mode: landscape --------------------------------------------------------------- */
+@media (orientation: landscape) {
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout {
+    justify-content: center;
+    grid-template-columns: var(--fs-pad-size, min(72dvh, 60vw)) minmax(290px, 430px);
+    grid-template-rows: auto auto auto auto auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "stage info"
+      "stage mode"
+      "stage memprompt"
+      "stage canvashead"
+      "stage controls"
+      "stage sliders"
+      "stage heat"
+      "stage stylus";
   }
-  #view-trace.trace-fullscreen.pad-word #trace-layout .canvas-stage {
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="right"] {
+    grid-template-columns: minmax(290px, 430px) var(--fs-pad-size, min(72dvh, 60vw));
+    grid-template-areas:
+      "info stage"
+      "mode stage"
+      "memprompt stage"
+      "canvashead stage"
+      "controls stage"
+      "sliders stage"
+      "heat stage"
+      "stylus stage";
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] {
+    grid-template-columns: minmax(210px, 310px) var(--fs-pad-size, min(72dvh, 48vw)) minmax(210px, 310px);
+    grid-template-rows: auto auto auto auto auto minmax(0, 1fr);
+    grid-template-areas:
+      "info   stage mode"
+      "info   stage memprompt"
+      "info   stage canvashead"
+      "heat   stage controls"
+      "heat   stage sliders"
+      "stylus stage .";
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) .canvas-stage {
+    width: var(--fs-pad-size, 100%);
+    height: var(--fs-pad-size, 100%);
+    max-width: 100%;
+    max-height: 100%;
+    margin: 0;
+    justify-self: center;
+    align-self: center;
+    aspect-ratio: 1 / 1;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #stylus-bar {
+    align-self: start;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .glyph-info-head {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 8px;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .v-pair,
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .v-row,
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] #tr-tip {
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .trace-sliders {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .heat-scores {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .mini-stat {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 5px 8px;
+  }
+}
+
+/* ---- Word mode: desktop & tablet landscape (>= 540px tall) -------------------------------- */
+@media (orientation: landscape) and (min-height: 540px) {
+  #view-trace.trace-fullscreen.pad-word #trace-layout {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "wordhead   wordhead mode"
+      "memprompt  memprompt memprompt"
+      "stage      stage    stage"
+      "canvashead canvashead stylus"
+      "controls   sliders  heat";
+    gap: 8px 12px;
+  }
+  #view-trace.trace-fullscreen.pad-word .canvas-stage {
+    width: var(--fs-word-pad-w, min(100%, 960px));
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+    aspect-ratio: 5 / 2;
+    margin: 0;
+    justify-self: center;
+    align-self: center;
+  }
+  #view-trace.trace-fullscreen.pad-word #trace-mode {
+    align-self: center;
+  }
+  #view-trace.trace-fullscreen.pad-word .trace-controls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-content: center;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 10px;
+    box-shadow: var(--shadow-sm);
+  }
+  #view-trace.trace-fullscreen.pad-word .trace-sliders {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: center;
+  }
+  #view-trace.trace-fullscreen.pad-word #stylus-bar {
+    justify-content: flex-end;
+  }
+}
+@media (orientation: landscape) and (min-height: 540px) and (max-width: 960px) {
+  #view-trace.trace-fullscreen.pad-word .trace-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ---- Word mode: short landscape phones (< 540px tall) ------------------------------------- */
+@media (orientation: landscape) and (max-height: 539px) {
+  #view-trace.trace-fullscreen.pad-word #trace-layout {
+    grid-template-columns: clamp(148px, 21vw, 195px) minmax(0, 1fr) clamp(138px, 19vw, 185px);
+    grid-template-rows: auto auto minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      "wordhead   wordhead  mode"
+      "memprompt  memprompt memprompt"
+      "controls   stage     heat"
+      "canvashead stage     sliders"
+      "stylus     stylus    stylus";
+    gap: 6px 8px;
+  }
+  #view-trace.trace-fullscreen.pad-word .word-pad-head {
+    padding: 6px 10px;
+    gap: 4px 12px;
+  }
+  #view-trace.trace-fullscreen.pad-word .word-pad-word {
+    font-size: clamp(18px, 2.5vw, 24px);
+  }
+  #view-trace.trace-fullscreen.pad-word .word-pad-meaning,
+  #view-trace.trace-fullscreen.pad-word .word-pad-tr {
+    font-size: 11px;
+  }
+  #view-trace.trace-fullscreen.pad-word .word-pad-bridge {
+    font-size: 10.5px;
+  }
+  #view-trace.trace-fullscreen.pad-word .canvas-stage {
+    width: 100%;
     height: 100%;
+    max-width: 100%;
+    max-height: 100%;
     aspect-ratio: auto;
+    margin: 0;
+    justify-self: stretch;
     align-self: stretch;
   }
   #view-trace.trace-fullscreen.pad-word .canvas-head > div:first-child {
     display: none !important;
   }
+  #view-trace.trace-fullscreen.pad-word .trace-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+  #view-trace.trace-fullscreen.pad-word .trace-controls .btn {
+    padding: 4px 5px;
+    font-size: 11px;
+    min-height: 32px;
+    white-space: normal;
+  }
+  #view-trace.trace-fullscreen.pad-word .trace-sliders {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    padding: 7px 9px;
+  }
+  #view-trace.trace-fullscreen.pad-word .heat-panel {
+    padding: 7px 9px;
+  }
   #view-trace.trace-fullscreen.pad-word .heat-scores {
     grid-template-columns: minmax(0, 1fr);
-    gap: 2px;
+    gap: 3px;
+    margin-bottom: 5px;
   }
   #view-trace.trace-fullscreen.pad-word .mini-stat {
     display: flex;
     align-items: baseline;
     justify-content: space-between;
     gap: 4px;
-    padding: 1px 3px !important;
+    padding: 3px 6px;
   }
-  #view-trace.trace-fullscreen.pad-word .mini-stat .k {
-    text-align: left;
+  #view-trace.trace-fullscreen.pad-word .mini-stat .v {
+    font-size: 13px;
   }
-  #view-trace.trace-fullscreen.pad-word .trace-sliders .slider-row {
+  #view-trace.trace-fullscreen.pad-word .heat-legend {
+    font-size: 9.5px;
+    gap: 2px 6px;
+  }
+}
+
+/* ---- Short landscape phones (letters): tighten cleanly without losing legibility ----------- */
+@media (orientation: landscape) and (max-height: 520px) {
+  #view-trace.trace-fullscreen .section-head {
+    padding:
+      max(5px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      5px
+      max(10px, env(safe-area-inset-left));
+  }
+  #view-trace.trace-fullscreen #trace-layout {
+    padding:
+      6px
+      max(10px, env(safe-area-inset-right))
+      max(6px, env(safe-area-inset-bottom))
+      max(10px, env(safe-area-inset-left));
+    gap: 5px 8px;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout {
+    grid-template-columns: var(--fs-pad-size, 52vw) minmax(220px, 1fr);
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="right"] {
+    grid-template-columns: minmax(220px, 1fr) var(--fs-pad-size, 52vw);
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] {
+    grid-template-columns: minmax(150px, 1fr) var(--fs-pad-size, 44vw) minmax(150px, 1fr);
+  }
+  #view-trace.trace-fullscreen .trace-info-card {
+    padding: 7px 10px;
+  }
+  #view-trace.trace-fullscreen .big-glyph-box {
+    width: 44px;
+    height: 44px;
+    border-radius: 11px;
+    font-size: 26px;
+  }
+  #view-trace.trace-fullscreen #tr-sound {
+    font-size: 13.5px !important;
+  }
+  #view-trace.trace-fullscreen #tr-bridge {
+    font-size: 11.5px !important;
+  }
+  #view-trace.trace-fullscreen #tr-meta {
+    font-size: 10px !important;
+  }
+  #view-trace.trace-fullscreen #trace-mode .seg-btn {
+    min-height: 30px;
+    padding: 4px 6px;
+    font-size: 11px;
+  }
+  #view-trace.trace-fullscreen .trace-controls {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+  }
+  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout[data-pad-pos="center"] .trace-controls {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  #view-trace.trace-fullscreen .trace-controls .btn {
+    min-height: 30px;
+    padding: 4px 5px;
+    font-size: 10.5px;
+    white-space: normal;
+  }
+  #view-trace.trace-fullscreen .trace-sliders {
+    padding: 6px 9px;
+    gap: 6px 10px;
+  }
+  #view-trace.trace-fullscreen .slider-row {
+    font-size: 10.5px;
+    gap: 2px;
+  }
+  #view-trace.trace-fullscreen .heat-panel {
+    padding: 6px 9px;
+  }
+  #view-trace.trace-fullscreen .heat-scores {
+    gap: 5px;
+    margin-bottom: 4px;
+  }
+  #view-trace.trace-fullscreen .mini-stat {
+    padding: 3px 5px;
+  }
+  #view-trace.trace-fullscreen .mini-stat .k {
     font-size: 9px;
   }
-  #view-trace.trace-fullscreen.pad-word .trace-sliders .slider-row input[type="range"] {
-    height: 16px;
+  #view-trace.trace-fullscreen .mini-stat .v {
+    font-size: 13px;
   }
-}
-/* Larger landscape screens (tablet/desktop): pad spans the width; compact strips above and below */
-@media (orientation: landscape) and (min-height: 600px) {
-  #view-trace.trace-fullscreen.pad-word #trace-layout {
-    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr) minmax(0, 1.1fr);
-    grid-template-rows: auto auto auto auto;
-    grid-template-areas:
-      "wordhead wordhead mode"
-      "stage stage stage"
-      "controls sliders heat"
-      "canvashead memprompt stylus";
-    column-gap: 6px;
-    row-gap: 4px;
-    align-content: center;
+  #view-trace.trace-fullscreen .heat-legend {
+    font-size: 9.5px;
+    gap: 2px 8px;
   }
-  #view-trace.trace-fullscreen.pad-word .canvas-stage {
-    width: min(100%, calc((100dvh - 248px) * 2.5));
-    max-width: 100%;
-    justify-self: center;
-    align-self: center;
-  }
-  #view-trace.trace-fullscreen.pad-word .word-pad-head {
-    flex-direction: row;
-    align-items: center;
-    justify-content: space-between;
-    flex-wrap: nowrap;
-    gap: 4px 10px;
-  }
-  #view-trace.trace-fullscreen.pad-word .word-pad-head > div:first-child {
-    flex: 0 1 auto;
-    max-width: 45%;
-  }
-  #view-trace.trace-fullscreen.pad-word .word-pad-details {
-    flex: 1 1 auto;
-    text-align: right;
-  }
-  #view-trace.trace-fullscreen.pad-word .word-pad-word {
-    font-size: clamp(20px, 2vw, 28px);
-  }
-  #view-trace.trace-fullscreen.pad-word .trace-controls {
-    align-content: center;
-  }
-  #view-trace.trace-fullscreen.pad-word .trace-sliders {
-    align-content: center;
+  #view-trace.trace-fullscreen .mem-prompt {
+    padding: 5px 8px;
+    font-size: 11px;
   }
 }
 
-/* Rotate hint only when the fullscreen workspace is still portrait */
-#view-trace.trace-fullscreen .rotate-hint {
-  display: none;
-  margin: 0;
-  max-width: none;
-  padding: 5px 9px;
-  font-size: 11px;
-  border-radius: 9px;
-}
+/* ---- Portrait fullscreen: clean scrollable vertical stack --------------------------------- */
 @media (orientation: portrait) {
+  #view-trace.trace-fullscreen #trace-layout {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
+  }
   #view-trace.trace-fullscreen .rotate-hint {
     display: flex;
-    grid-area: rotate;
+    order: 1;
   }
-}
-
-/* Portrait fullscreen fallback: pad on top, compact two-column controls below */
-@media (orientation: portrait) {
-  #view-trace.trace-fullscreen:not(.pad-word) #trace-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto auto auto auto auto auto auto auto;
-    grid-template-areas:
-      "stage stage"
-      "rotate rotate"
-      "info mode"
-      "info memprompt"
-      "info canvashead"
-      "controls controls"
-      "sliders sliders"
-      "heat heat"
-      "stylus stylus";
-    align-content: start;
-    overflow: hidden;
+  #view-trace.trace-fullscreen .trace-info-card,
+  #view-trace.trace-fullscreen .word-pad-head {
+    order: 2;
   }
-  #view-trace.trace-fullscreen:not(.pad-word) .canvas-stage {
-    width: min(100%, 40dvh);
-    height: auto;
-    max-width: min(100%, 40dvh);
-    max-height: none;
-    justify-self: center;
-    align-self: center;
+  #view-trace.trace-fullscreen #trace-mode {
+    order: 3;
+  }
+  #view-trace.trace-fullscreen #mem-prompt {
+    order: 4;
+  }
+  #view-trace.trace-fullscreen .canvas-stage {
+    order: 5;
+    flex: 0 0 auto;
+    width: min(100%, 44dvh);
+    max-width: 100%;
+    margin: 0 auto;
     aspect-ratio: 1 / 1;
-  }
-  #view-trace.trace-fullscreen.pad-word #trace-layout {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    grid-template-rows: auto auto auto auto auto auto auto auto auto;
-    grid-template-areas:
-      "stage stage"
-      "rotate rotate"
-      "wordhead mode"
-      "wordhead memprompt"
-      "wordhead canvashead"
-      "wordhead sliders"
-      "wordhead heat"
-      "controls controls"
-      "stylus stylus";
-    --fs-word-rail: 0;
-    align-content: start;
-    overflow: hidden;
   }
   #view-trace.trace-fullscreen.pad-word .canvas-stage {
     width: 100%;
-    height: auto;
-    max-width: 100%;
-    justify-self: stretch;
-    align-self: center;
     aspect-ratio: 5 / 2;
   }
-  #view-trace.trace-fullscreen .trace-sliders {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  #view-trace.trace-fullscreen .canvas-head {
+    order: 6;
   }
-  #view-trace.trace-fullscreen .trace-controls,
+  #view-trace.trace-fullscreen .trace-controls {
+    order: 7;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  #view-trace.trace-fullscreen .trace-sliders {
+    order: 8;
+  }
+  #view-trace.trace-fullscreen .heat-panel {
+    order: 9;
+  }
+  #view-trace.trace-fullscreen #stylus-bar {
+    order: 10;
+  }
+  #view-trace.trace-fullscreen .word-pad-head {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #view-trace.trace-fullscreen .word-pad-details {
+    text-align: left;
+  }
   #view-trace.trace-fullscreen .heat-legend {
     justify-content: center;
   }
 }
 
-/* Short landscape phones: tighten chrome and controls without hiding anything */
-@media (max-height: 420px) and (orientation: landscape) {
-  #view-trace.trace-fullscreen {
-    gap: 3px;
-    padding:
-      max(3px, env(safe-area-inset-top))
-      max(6px, env(safe-area-inset-right))
-      max(3px, env(safe-area-inset-bottom))
-      max(6px, env(safe-area-inset-left));
-  }
-  #view-trace.trace-fullscreen #trace-layout {
-    gap: 3px;
-  }
-  #view-trace.trace-fullscreen #pad-pos-control {
-    padding: 1px;
-    border-radius: 8px;
+/* ---- Respect touch targets on coarse pointers inside fullscreen too ----------------------- */
+@media (pointer: coarse) {
+  #view-trace.trace-fullscreen .trace-head-actions .btn,
+  #view-trace.trace-fullscreen .trace-controls .btn,
+  #view-trace.trace-fullscreen #trace-mode .seg-btn {
+    min-height: 40px;
   }
   #view-trace.trace-fullscreen .pad-pos-btn {
-    width: 30px;
-    height: 26px;
+    min-width: 38px;
+    height: 34px;
   }
-  #view-trace.trace-fullscreen .trace-head-actions .btn {
-    min-height: 28px;
-    padding: 3px 7px;
-    font-size: 11px;
+  #view-trace.trace-fullscreen .canvas-head .toggle-chip,
+  #view-trace.trace-fullscreen #stylus-bar .toggle-chip {
+    min-height: 36px;
   }
-  #view-trace.trace-fullscreen .trace-controls .btn {
-    padding: 3px 6px;
-    font-size: 10px;
-    min-height: 28px;
+  #view-trace.trace-fullscreen .slider-row input[type="range"] {
+    min-height: 30px;
   }
+}
+@media (pointer: coarse) and (orientation: landscape) and (max-height: 460px) {
+  #view-trace.trace-fullscreen .section-head {
+    padding:
+      max(3px, env(safe-area-inset-top))
+      max(10px, env(safe-area-inset-right))
+      3px
+      max(10px, env(safe-area-inset-left));
+  }
+  #view-trace.trace-fullscreen .trace-head-actions .btn,
+  #view-trace.trace-fullscreen .trace-controls .btn,
   #view-trace.trace-fullscreen #trace-mode .seg-btn {
-    padding: 3px 4px;
-    font-size: 10px;
-    min-height: 28px;
+    min-height: 30px;
+    padding: 3px 6px;
   }
-  #view-trace.trace-fullscreen .trace-sliders {
-    gap: 4px;
+  #view-trace.trace-fullscreen .pad-pos-btn {
+    min-width: 34px;
+    height: 28px;
   }
-  #view-trace.trace-fullscreen .heat-panel {
-    padding: 4px 6px;
+  #view-trace.trace-fullscreen .canvas-head .toggle-chip,
+  #view-trace.trace-fullscreen #stylus-bar .toggle-chip {
+    min-height: 26px;
   }
-  #view-trace.trace-fullscreen .trace-info-card,
-  #view-trace.trace-fullscreen .word-pad-head {
-    padding: 5px 7px;
+  #view-trace.trace-fullscreen .slider-row input[type="range"] {
+    min-height: 20px;
   }
   #view-trace.trace-fullscreen .big-glyph-box {
     width: 38px;
     height: 38px;
     font-size: 22px;
   }
-  #view-trace.trace-fullscreen .word-pad-word {
-    font-size: clamp(17px, 2.4vw, 24px);
+  #view-trace.trace-fullscreen .trace-info-card {
+    padding: 5px 8px;
   }
-  #view-trace.trace-fullscreen .word-pad-head {
-    gap: 3px;
+  #view-trace.trace-fullscreen .trace-sliders,
+  #view-trace.trace-fullscreen .heat-panel {
+    padding: 4px 8px;
   }
-  #view-trace.trace-fullscreen .word-pad-tr {
-    font-size: 10px;
-  }
-  #view-trace.trace-fullscreen .word-pad-bridge {
-    font-size: 9.5px;
+  #view-trace.trace-fullscreen .mini-stat {
+    padding: 2px 4px;
   }
 }
 

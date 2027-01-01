@@ -1701,6 +1701,9 @@ function syncPadKindDom() {
   drawCanvas.setAttribute('aria-label', wordMode
     ? 'Word writing canvas — draw the current word'
     : t('traceCanvasLabel'));
+  if (traceFullscreen && currentTab === 'trace') {
+    scheduleTracePadRefresh({ remeasure: true, forceGuide: true });
+  }
 }
 
 function currentPadGuide() {
@@ -2847,8 +2850,79 @@ function syncTraceFullscreenMetrics() {
   if (!traceFullscreen) return;
   const layout = $('trace-layout');
   if (!layout) return;
-  const h = layout.getBoundingClientRect().height;
-  if (h > 10) layout.style.setProperty('--fs-pad-size', `${Math.floor(h)}px`);
+  const rect = layout.getBoundingClientRect();
+  const h = Math.floor(rect.height);
+  const w = Math.floor(rect.width);
+  if (h <= 10 || w <= 10) return;
+
+  const setVar = (name, val) => {
+    if (layout.style.getPropertyValue(name) !== val) layout.style.setProperty(name, val);
+  };
+  const clearVar = (name) => {
+    if (layout.style.getPropertyValue(name)) layout.style.removeProperty(name);
+  };
+
+  const cs = getComputedStyle(layout);
+  const colGap = parseFloat(cs.columnGap) || 10;
+  const rowGap = parseFloat(cs.rowGap) || 10;
+  const isWord = layout.dataset.padKind === 'word';
+  const isLandscape = window.innerWidth > window.innerHeight;
+
+  if (!isLandscape) {
+    clearVar('--fs-pad-size');
+    clearVar('--fs-word-pad-w');
+    return;
+  }
+
+  if (isWord) {
+    clearVar('--fs-pad-size');
+    if (window.innerHeight >= 540) {
+      const topH = Math.max(
+        $('word-pad-head') ? $('word-pad-head').getBoundingClientRect().height : 0,
+        $('trace-mode') ? $('trace-mode').getBoundingClientRect().height : 0
+      );
+      const memEl = $('mem-prompt');
+      const memH = memEl && memEl.classList.contains('on') ? memEl.getBoundingClientRect().height : 0;
+      const chEl = layout.querySelector('.canvas-head');
+      const stEl = $('stylus-bar');
+      const metaH = Math.max(
+        chEl ? chEl.getBoundingClientRect().height : 0,
+        stEl && !stEl.hidden ? stEl.getBoundingClientRect().height : 0
+      );
+      const ctrlEl = layout.querySelector('.trace-controls');
+      const sldEl = layout.querySelector('.trace-sliders');
+      const heatEl = layout.querySelector('.heat-panel');
+      const dockH = Math.max(
+        ctrlEl ? ctrlEl.getBoundingClientRect().height : 0,
+        sldEl ? sldEl.getBoundingClientRect().height : 0,
+        heatEl ? heatEl.getBoundingClientRect().height : 0
+      );
+      const rowsPresent = 2 + (memH > 0 ? 1 : 0) + (metaH > 0 ? 1 : 0) + (dockH > 0 ? 1 : 0);
+      const padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
+      const availH = Math.max(120, h - padV - topH - memH - metaH - dockH - rowGap * (rowsPresent - 1));
+      const padW = Math.min(w - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0), Math.floor(availH * 2.5));
+      setVar('--fs-word-pad-w', `${Math.max(240, padW)}px`);
+    } else {
+      clearVar('--fs-word-pad-w');
+    }
+    return;
+  }
+
+  clearVar('--fs-word-pad-w');
+  const padH = Math.max(120, h - (parseFloat(cs.paddingTop) || 0) - (parseFloat(cs.paddingBottom) || 0));
+  const padW = Math.max(120, w - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0));
+  const pos = layout.dataset.padPos || 'left';
+  let padSize;
+  if (pos === 'center') {
+    const minWing = padW >= 1100 ? 250 : padW >= 860 ? 210 : padW >= 700 ? 175 : 150;
+    const maxFromW = Math.floor(padW - 2 * minWing - 2 * colGap);
+    padSize = Math.min(padH, maxFromW > 140 ? maxFromW : Math.floor(padW * 0.44));
+  } else {
+    const minSide = padW >= 1100 ? 330 : padW >= 860 ? 300 : padW >= 700 ? 260 : 220;
+    const maxFromW = Math.floor(padW - minSide - colGap);
+    padSize = Math.min(padH, maxFromW > 160 ? maxFromW : Math.floor(padW * 0.52));
+  }
+  setVar('--fs-pad-size', `${Math.max(140, Math.floor(padSize))}px`);
 }
 
 function applyTracePadRefresh(opts) {
@@ -2902,6 +2976,17 @@ function syncTraceFullscreenUi() {
   }
 }
 
+function cancelTracePadRefresh() {
+  if (_tracePadRefreshRaf) {
+    cancelAnimationFrame(_tracePadRefreshRaf);
+    _tracePadRefreshRaf = 0;
+  }
+  if (_tracePadSettleTimer) {
+    clearTimeout(_tracePadSettleTimer);
+    _tracePadSettleTimer = 0;
+  }
+}
+
 function enterTraceFullscreen() {
   if (traceFullscreen || currentTab !== 'trace') return;
   traceFullscreen = true;
@@ -2911,11 +2996,8 @@ function enterTraceFullscreen() {
   traceFsOrientationLocked = false;
   syncTraceFullscreenUi();
   syncTraceFullscreenMetrics();
-  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 160 });
+  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 180 });
   requestTraceNativeFullscreen();
-  setTimeout(() => {
-    if (traceFullscreen) scheduleTracePadRefresh({ remeasure: true, forceGuide: true });
-  }, 70);
 }
 
 function exitTraceFullscreen(opts) {
@@ -2926,9 +3008,13 @@ function exitTraceFullscreen(opts) {
     return;
   }
   traceFullscreen = false;
+  cancelTracePadRefresh();
   syncTraceFullscreenUi();
   const layout = $('trace-layout');
-  if (layout) layout.style.removeProperty('--fs-pad-size');
+  if (layout) {
+    layout.style.removeProperty('--fs-pad-size');
+    layout.style.removeProperty('--fs-word-pad-w');
+  }
   if (!o.skipNative) exitTraceNativeFullscreen();
   tryUnlockTraceOrientation();
   const y = traceFsSavedScrollY;
@@ -2938,10 +3024,7 @@ function exitTraceFullscreen(opts) {
       if (currentTab === 'trace' && !traceFullscreen) window.scrollTo({ top: y, behavior: 'instant' });
     });
   }
-  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 160 });
-  setTimeout(() => {
-    if (!traceFullscreen && currentTab === 'trace') scheduleTracePadRefresh({ remeasure: true, forceGuide: true });
-  }, 70);
+  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 180 });
 }
 
 function toggleTraceFullscreen() {
@@ -3034,6 +3117,9 @@ function syncTraceModeUI() {
     ? (isWord ? 'Check my word' : 'Check my letter')
     : 'Analyze Heat-Map';
   const mp = $('mem-prompt');
+  if (isWord && traceFullscreen) {
+    scheduleTracePadRefresh({ remeasure: false, forceGuide: false });
+  }
   mp.classList.toggle('on', traceMode === 'memory');
   if (traceMode === 'memory') {
     if (isWord) {
