@@ -8,7 +8,7 @@
  * 3. Sets the favicon and <link rel="manifest"> to the matching light/dark variant.
  * 4. Loads that language's stylesheets and scripts from languages/<id>/, in the listed order.
  *    Each pack file calls ScriptStudio.define('language' | 'content' | 'glyphs', { … }).
- * 5. Loads core/app.js, which reads ScriptStudio.pack and builds the top-bar language menu.
+ * 5. Loads core/scribble-pad.js and core/app.js, which reads ScriptStudio.pack and builds the top-bar language menu.
  */
 (function () {
   'use strict';
@@ -356,6 +356,7 @@
       }
       return tasks.length ? Promise.all(tasks) : null;
     })
+    .then(() => loadScript('core/scribble-pad.js'))
     .then(() => loadScript('core/app.js'))
     .catch((err) => fail(`Language pack "${entry.id}" could not be loaded: ${err.message}`));
 })();

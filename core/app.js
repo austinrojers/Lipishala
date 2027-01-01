@@ -947,10 +947,18 @@ function applyTheme() {
   cachedGuideCol = cs.getPropertyValue('--guide-col').trim();
   cachedInkCol = cs.getPropertyValue('--ink-col').trim();
   cachedFontTarget = cs.getPropertyValue('--font-target').trim() || cachedFontTarget;
-  tplShownKey = '';
-  if (currentTab === 'trace') {
-    renderTemplateCache(true);
-    if (!heatActive) redrawUserStrokes();
+  if (tracePad) {
+    tracePad.setTheme({
+      name: currentTheme,
+      gridCol: cachedGridCol,
+      guideCol: cachedGuideCol,
+      inkCol: cachedInkCol,
+      fontTarget: cachedFontTarget,
+    });
+    if (currentTab === 'trace') {
+      tracePad.renderGuide(true);
+      if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
+    }
   }
 }
 window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => {
@@ -1265,9 +1273,9 @@ function switchTab(tab, opts) {
     syncTraceModeUI();
   }
   if (currentTab === 'trace' && tab !== 'trace') {
-    stopReplay();
+    tracePad.stopReplay();
     setTraceTool('draw');
-    hideStylusCursor();
+    tracePad.hideCursor();
   }
   currentTab = tab;
   VIEWS.forEach((v) => v.classList.toggle('active', v.id === 'view-' + tab));
@@ -1282,9 +1290,9 @@ function switchTab(tab, opts) {
   else if (tab === 'review') renderReview();
   else if (tab === 'trace') {
     requestAnimationFrame(() => {
-      const resized = resizeTraceCanvas();
-      renderTemplateCache(resized);
-      if (!heatActive) redrawUserStrokes();
+      const resized = tracePad.resize();
+      tracePad.renderGuide(resized);
+      if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
     });
     if (padKind === 'letter') renderTracePicker();
   }
@@ -1536,70 +1544,15 @@ function gradeSrs(grade) {
   renderReview();
 }
 
-// --- TRACE: canvases, drawing and scoring --------------------------------------------------------
-const DIST_GRID = 180;
-const GRID_LEN = DIST_GRID * DIST_GRID;
-const canvasStage = $('canvas-stage');
-const tplCanvas = $('trace-template'), heatCanvas = $('trace-heat'), drawCanvas = $('trace-draw');
-const tplCtx = tplCanvas.getContext('2d');
-const heatCtx = heatCanvas.getContext('2d');
-const drawCtx = (() => {
-  try {
-    return drawCanvas.getContext('2d', { desynchronized: true }) || drawCanvas.getContext('2d');
-  } catch (_) {
-    return drawCanvas.getContext('2d');
-  }
-})();
-const stylusCursorEl = $('stylus-cursor');
+// --- TRACE: app state (the drawing/scoring engine lives in core/scribble-pad.js) -----------------
+const drawCanvas = $('trace-draw');
 const stylusBarEl = $('stylus-bar');
 let penDetected = false;
-let lastPenTime = -1e9;
-let activePointerType = null;
-let activePointerId = null;
-let strokeStartTime = 0;
-let hoverRect = null;
-let hoverHideTimer = 0;
-const HOVER_HIDE_MS = 350;
-
-// Reusable offscreen buffers (allocated once, zero GC churn on glyph switch or analyze)
-const evalCanvas = document.createElement('canvas');
-evalCanvas.width = DIST_GRID;
-evalCanvas.height = DIST_GRID;
-const evalCtx = evalCanvas.getContext('2d', { willReadFrequently: true });
-const tplCacheCanvas = document.createElement('canvas');
-const tplCacheCtx = tplCacheCanvas.getContext('2d');
-const tplMask = new Uint8Array(GRID_LEN);
-const tplDist = new Float32Array(GRID_LEN);
-const userMask = new Uint8Array(GRID_LEN);
-const userDist = new Float32Array(GRID_LEN);
-const heatImg = evalCtx.createImageData(DIST_GRID, DIST_GRID);
-
+let tracePad = null;
 let traceCat = 'all';
 let traceIdx = 0;
 let padKind = 'letter'; // 'letter' (Tracing Studio) or 'word' (word writing pad)
 let wordIdx = 0;
-let traceStrokes = [];
-let currentStroke = null;
-let traceDrawing = false;
-let traceTool = 'draw'; // 'draw' or 'erase'
-let traceErasing = false;
-let eraserLastX = 0, eraserLastY = 0;
-const ERASER_DIAMETER_REF = 32; // px on the 340px reference stage
-const ERASER_CURSOR_SIZE = 26; // px, matches the white eraser CSS cursor
-let heatActive = false;
-let replayRaf = 0;
-let cachedMaskKey = '';
-let tplCount = 0;
-let tplCacheKey = '';
-let tplShownKey = '';
-let stageW = 340;
-let stageH = 340;
-let stageSize = 340;
-let stageDpr = 1;
-let stageRect = null;
-let drawHead = 0;
-let drawLastMidX = 0, drawLastMidY = 0;
-let drawRaf = 0;
 
 function getTraceFilteredItems() {
   if (traceCat === 'all') return ITEMS;
@@ -1612,766 +1565,6 @@ function getTraceFilteredItems() {
     return queue.length ? queue.map((i) => ITEMS[i]) : ITEMS.slice(0, 10);
   }
   return ITEMS.filter((x) => x.category === traceCat);
-}
-
-function resizeTraceCanvas() {
-  const rect = canvasStage.getBoundingClientRect();
-  const w = Math.round(rect.width);
-  const h = Math.round(rect.height);
-  if (w < 40 || h < 40) return false;
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
-  const targetW = Math.round(w * dpr);
-  const targetH = Math.round(h * dpr);
-  let changed = w !== stageW || h !== stageH || dpr !== stageDpr
-    || tplCanvas.width !== targetW || tplCanvas.height !== targetH;
-  stageW = w;
-  stageH = h;
-  stageSize = Math.min(w, h);
-  stageDpr = dpr;
-  if (changed) {
-    [tplCanvas, heatCanvas, drawCanvas].forEach((c) => {
-      c.width = targetW;
-      c.height = targetH;
-    });
-    tplCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    heatCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    drawCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    tplShownKey = '';
-    stageRect = null;
-    if (heatActive) {
-      evalCtx.putImageData(heatImg, 0, 0);
-      heatCtx.clearRect(0, 0, w, h);
-      heatCtx.drawImage(evalCanvas, 0, 0, w, h);
-    }
-  }
-  return changed;
-}
-
-function computeChamferDist(mask, out) {
-  const n = DIST_GRID;
-  const INF = 1e6;
-  const diag = 1.41421356;
-  for (let i = 0; i < GRID_LEN; i++) out[i] = mask[i] ? 0 : INF;
-  for (let y = 0; y < n; y++) {
-    const row = y * n;
-    for (let x = 0; x < n; x++) {
-      const idx = row + x;
-      let v = out[idx];
-      if (x > 0 && out[idx - 1] + 1 < v) v = out[idx - 1] + 1;
-      if (y > 0) {
-        const up = idx - n;
-        if (out[up] + 1 < v) v = out[up] + 1;
-        if (x > 0 && out[up - 1] + diag < v) v = out[up - 1] + diag;
-        if (x < n - 1 && out[up + 1] + diag < v) v = out[up + 1] + diag;
-      }
-      out[idx] = v;
-    }
-  }
-  for (let y = n - 1; y >= 0; y--) {
-    const row = y * n;
-    for (let x = n - 1; x >= 0; x--) {
-      const idx = row + x;
-      let v = out[idx];
-      if (x < n - 1 && out[idx + 1] + 1 < v) v = out[idx + 1] + 1;
-      if (y < n - 1) {
-        const dn = idx + n;
-        if (out[dn] + 1 < v) v = out[dn] + 1;
-        if (x < n - 1 && out[dn + 1] + diag < v) v = out[dn + 1] + diag;
-        if (x > 0 && out[dn - 1] + diag < v) v = out[dn - 1] + diag;
-      }
-      out[idx] = v;
-    }
-  }
-}
-
-// --- TRACE: guide letter (positions from glyphs.js, drawn with the bundled font) -----------------
-const GLYPH_DATA = PACK.glyphs || null; // languages/<id>/glyphs.js (optional)
-const glyphPathCache = Object.create(null);
-
-function getGlyphEntry(ch) {
-  return GLYPH_DATA ? GLYPH_DATA[ch] || null : null;
-}
-
-function getGlyphPath(ch, g) {
-  if (!g || !g.d || typeof Path2D !== 'function') return null;
-  let p = glyphPathCache[ch];
-  if (!p) {
-    p = new Path2D(g.d);
-    glyphPathCache[ch] = p;
-  }
-  return p;
-}
-
-function drawTemplateGlyph(ctx, ch, dim, color) {
-  const g = getGlyphEntry(ch);
-  ctx.fillStyle = color;
-  if (g && g.d) {
-    const p = getGlyphPath(ch, g);
-    if (p) {
-      ctx.save();
-      ctx.scale(dim / 100, dim / 100);
-      ctx.fill(p, 'evenodd');
-      ctx.restore();
-      return g;
-    }
-  }
-  if (g && typeof g.em === 'number' && typeof g.ox === 'number' && typeof g.oy === 'number') {
-    ctx.font = `400 ${g.em * dim}px ${cachedFontTarget}`;
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
-    ctx.fillText(ch, g.ox * dim, g.oy * dim);
-    return g;
-  }
-  const fontSize = ch.length >= 2 ? dim * 0.50 : dim * 0.60;
-  ctx.font = `600 ${fontSize}px ${cachedFontTarget}`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText(displayGlyph(ch), dim * 0.5, dim * 0.52);
-  return null;
-}
-
-// Word guides use the language font: fitted to the wide pad, centred horizontally and vertically.
-function wordGuideMetrics(ctx, text, w, h) {
-  const ref = 100;
-  ctx.save();
-  ctx.font = `600 ${ref}px ${cachedFontTarget}`;
-  const m = ctx.measureText(text);
-  const asc = m.actualBoundingBoxAscent || ref * 0.72;
-  const desc = m.actualBoundingBoxDescent || ref * 0.24;
-  ctx.restore();
-  const widthRatio = m.width || ref;
-  const heightRatio = Math.max(ref * 0.5, asc + desc);
-  const fs = Math.min((w * 0.86) / widthRatio * ref, (h * 0.58) / heightRatio * ref);
-  return { fs: Math.max(8, fs), ascRatio: asc / ref, descRatio: desc / ref };
-}
-
-function drawWordGuide(ctx, text, w, h, color) {
-  if (!text) return;
-  const metrics = wordGuideMetrics(ctx, text, w, h);
-  const fs = metrics.fs;
-  const asc = fs * metrics.ascRatio;
-  const desc = fs * metrics.descRatio;
-  const y = h * 0.5 + (asc - desc) / 2;
-  ctx.save();
-  ctx.font = `600 ${fs}px ${cachedFontTarget}`;
-  ctx.fillStyle = color;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(text, w * 0.5, y);
-  ctx.restore();
-}
-
-function drawWordGrid(ctx, w, h, color) {
-  const insetX = w * 0.04;
-  const insetY = h * 0.12;
-  const boxW = w - insetX * 2;
-  const boxH = h - insetY * 2;
-  ctx.save();
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1;
-  ctx.setLineDash([5, 6]);
-  ctx.beginPath();
-  ctx.moveTo(w * 0.5, insetY);
-  ctx.lineTo(w * 0.5, h - insetY);
-  ctx.moveTo(insetX, h * 0.30);
-  ctx.lineTo(w - insetX, h * 0.30);
-  ctx.moveTo(insetX, h * 0.70);
-  ctx.lineTo(w - insetX, h * 0.70);
-  ctx.stroke();
-  ctx.setLineDash([]);
-  if (typeof ctx.roundRect === 'function') {
-    ctx.beginPath();
-    ctx.roundRect(insetX, insetY, boxW, boxH, Math.min(w, h) * 0.07);
-    ctx.stroke();
-  } else {
-    ctx.strokeRect(insetX, insetY, boxW, boxH);
-  }
-  ctx.restore();
-}
-
-function captureMaskFromEval() {
-  const n = DIST_GRID;
-  const img = evalCtx.getImageData(0, 0, n, n).data;
-  let count = 0;
-  for (let i = 0; i < GRID_LEN; i++) {
-    const on = img[i * 4 + 3] > 60 ? 1 : 0;
-    tplMask[i] = on;
-    count += on;
-  }
-  tplCount = count;
-  computeChamferDist(tplMask, tplDist);
-}
-
-function buildMaskForGlyph(idx) {
-  const n = DIST_GRID;
-  const ch = ITEMS[idx].ch;
-  evalCtx.setTransform(1, 0, 0, 1, 0, 0);
-  evalCtx.clearRect(0, 0, n, n);
-  drawTemplateGlyph(evalCtx, ch, n, '#000');
-  captureMaskFromEval();
-}
-
-function buildMaskForWord(idx) {
-  const n = DIST_GRID;
-  const word = WORDS[idx];
-  evalCtx.setTransform(1, 0, 0, 1, 0, 0);
-  evalCtx.clearRect(0, 0, n, n);
-  if (word) {
-    evalCtx.save();
-    evalCtx.scale(n / Math.max(1, stageW), n / Math.max(1, stageH));
-    drawWordGuide(evalCtx, word.text, stageW, stageH, '#000');
-    evalCtx.restore();
-  }
-  captureMaskFromEval();
-}
-
-function currentMaskKey() {
-  if (padKind === 'word') return `w:${wordIdx}:${stageW}x${stageH}`;
-  return `l:${traceIdx}`;
-}
-
-function buildMaskForCurrentPad() {
-  if (padKind === 'word') buildMaskForWord(wordIdx);
-  else buildMaskForGlyph(traceIdx);
-  cachedMaskKey = currentMaskKey();
-}
-
-function renderTemplateCache(force = false) {
-  const w = stageW;
-  const h = stageH;
-  const dpr = stageDpr;
-  const grid = state.prefs.showGrid;
-  const op = guideOpacity();
-  const kindKey = padKind === 'word' ? `w${wordIdx}` : `l${traceIdx}`;
-  const key = `${kindKey}|${w}x${h}|${dpr}|${currentTheme}|${grid}|${op}`;
-
-  if (cachedMaskKey !== currentMaskKey()) buildMaskForCurrentPad();
-  if (!force && tplShownKey === key) return;
-
-  if (tplCacheKey !== key || tplCacheCanvas.width !== tplCanvas.width || tplCacheCanvas.height !== tplCanvas.height) {
-    tplCacheCanvas.width = tplCanvas.width;
-    tplCacheCanvas.height = tplCanvas.height;
-    tplCacheCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    tplCacheCtx.clearRect(0, 0, w, h);
-
-    if (grid) {
-      if (padKind === 'word') {
-        drawWordGrid(tplCacheCtx, w, h, cachedGridCol);
-      } else {
-        const size = stageSize;
-        tplCacheCtx.strokeStyle = cachedGridCol;
-        tplCacheCtx.lineWidth = 1;
-        tplCacheCtx.setLineDash([5, 6]);
-        tplCacheCtx.beginPath();
-        tplCacheCtx.moveTo(size * 0.5, 0); tplCacheCtx.lineTo(size * 0.5, size);
-        tplCacheCtx.moveTo(0, size * 0.5); tplCacheCtx.lineTo(size, size * 0.5);
-        tplCacheCtx.moveTo(size * 0.18, size * 0.24); tplCacheCtx.lineTo(size * 0.82, size * 0.24);
-        tplCacheCtx.moveTo(size * 0.18, size * 0.76); tplCacheCtx.lineTo(size * 0.82, size * 0.76);
-        tplCacheCtx.stroke();
-        tplCacheCtx.setLineDash([]);
-        tplCacheCtx.strokeRect(size * 0.12, size * 0.12, size * 0.76, size * 0.76);
-      }
-    }
-    if (op > 0) {
-      if (padKind === 'word') {
-        const word = WORDS[wordIdx];
-        tplCacheCtx.save();
-        tplCacheCtx.globalAlpha = op / 100;
-        if (word) drawWordGuide(tplCacheCtx, word.text, w, h, cachedGuideCol);
-        tplCacheCtx.restore();
-      } else {
-        const size = stageSize;
-        const ch = ITEMS[traceIdx].ch;
-        tplCacheCtx.save();
-        tplCacheCtx.globalAlpha = op / 100;
-        const g = drawTemplateGlyph(tplCacheCtx, ch, size, cachedGuideCol);
-        if (g && typeof g.slotX === 'number') {
-          const sw = size * 0.08;
-          const sh = size * 0.24;
-          const sx = g.slotX * size - sw * 0.5;
-          const sy = size * 0.50 - sh * 0.5;
-          tplCacheCtx.globalAlpha = (op / 100) * 0.45;
-          tplCacheCtx.strokeStyle = cachedGuideCol;
-          tplCacheCtx.lineWidth = Math.max(1, size * 0.004);
-          tplCacheCtx.setLineDash([4, 4]);
-          if (typeof tplCacheCtx.roundRect === 'function') {
-            tplCacheCtx.beginPath();
-            tplCacheCtx.roundRect(sx, sy, sw, sh, size * 0.02);
-            tplCacheCtx.stroke();
-          } else {
-            tplCacheCtx.strokeRect(sx, sy, sw, sh);
-          }
-        }
-        tplCacheCtx.restore();
-      }
-    }
-    tplCacheKey = key;
-  }
-  tplCtx.clearRect(0, 0, w, h);
-  tplCtx.drawImage(tplCacheCanvas, 0, 0, w, h);
-  tplShownKey = key;
-}
-
-function baseBrushWidth(scale = stageSize) {
-  return (state.prefs.brushSize / 340) * scale;
-}
-function pressureWidth(pressure, baseWidth, forEval = false) {
-  const p = typeof pressure === 'number' && Number.isFinite(pressure) ? Math.max(0, Math.min(1, pressure)) : 0.5;
-  const mult = forEval ? (0.65 + p * 0.60) : (0.55 + p * 0.80);
-  return baseWidth * mult;
-}
-function markPenDetected() {
-  lastPenTime = performance.now();
-  if (!penDetected) {
-    penDetected = true;
-    if (stylusBarEl) stylusBarEl.hidden = false;
-  }
-}
-function hideStylusCursor() {
-  if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = 0; }
-  hoverRect = null;
-  if (stylusCursorEl) stylusCursorEl.classList.remove('visible', 'eraser', 'eraser-press');
-}
-// Some tablets stop sending pen hover events when the stylus lifts away instead of firing pointerleave.
-function scheduleHoverHide() {
-  if (hoverHideTimer) clearTimeout(hoverHideTimer);
-  hoverHideTimer = setTimeout(() => {
-    hoverHideTimer = 0;
-    hideStylusCursor();
-  }, HOVER_HIDE_MS);
-}
-function eraserDiameter(scale = stageSize) {
-  return Math.max(14, (ERASER_DIAMETER_REF / 340) * scale);
-}
-function showStylusCursor(x, y) {
-  if (!stylusCursorEl) return;
-  // Draw and erase hover rings share the same brush-sized diameter.
-  const d = Math.max(6, Math.round(baseBrushWidth()));
-  stylusCursorEl.style.width = `${d}px`;
-  stylusCursorEl.style.height = `${d}px`;
-  stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-  stylusCursorEl.classList.remove('eraser-press');
-  stylusCursorEl.classList.toggle('eraser', traceTool === 'erase');
-  stylusCursorEl.classList.add('visible');
-  scheduleHoverHide();
-}
-// Native CSS cursors disappear while a pen/touch is in contact, so draw the white eraser symbol in
-// the DOM during an active erase stroke.
-function showEraserPressCursor(x, y) {
-  if (!stylusCursorEl) return;
-  if (hoverHideTimer) { clearTimeout(hoverHideTimer); hoverHideTimer = 0; }
-  stylusCursorEl.style.width = `${ERASER_CURSOR_SIZE}px`;
-  stylusCursorEl.style.height = `${ERASER_CURSOR_SIZE}px`;
-  stylusCursorEl.style.transform = `translate3d(${x}px, ${y}px, 0) translate(-50%, -50%)`;
-  stylusCursorEl.classList.remove('eraser');
-  stylusCursorEl.classList.add('eraser-press', 'visible');
-}
-function resetActiveStroke() {
-  if (activePointerId !== null) {
-    try { drawCanvas.releasePointerCapture(activePointerId); } catch (_) {}
-  }
-  drawCanvas.classList.remove('erasing');
-  traceDrawing = false;
-  traceErasing = false;
-  activePointerType = null;
-  activePointerId = null;
-  if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
-  currentStroke = null;
-  stageRect = null;
-}
-function undoLastStroke(fromEraser = false) {
-  if (!traceStrokes.length && !heatActive) return;
-  stopReplay();
-  if (heatActive) { clearHeatOverlay(); clearHeatScores(); redrawUserStrokes(); return; }
-  traceStrokes.pop();
-  clearHeatScores();
-  redrawUserStrokes();
-  if (fromEraser) toast('Erased last stroke.', 1400);
-}
-// --- TRACE: area eraser (normalized stage coordinates) --------------------------------------------
-// Removes the portions of strokes inside the eraser circle and splits a stroke when the erased
-// area cuts through its middle. Segments are clipped too, so sparse fast strokes erase cleanly.
-function copyStrokeMeta(from, to) {
-  if (from.pen) to.pen = true;
-  if (from.hasPressure) to.hasPressure = true;
-  return to;
-}
-// Eraser geometry works in stage pixels so it stays circular on the wide word pad.
-function strokePointDistSq(pt, x, y) {
-  const dx = pt.x * stageW - x, dy = pt.y * stageH - y;
-  return dx * dx + dy * dy;
-}
-// Returns the [0, 1] parameter range where segment a→b lies inside the eraser circle, if any.
-function segmentCircleRange(a, b, x, y, r2) {
-  const ax = a.x * stageW, ay = a.y * stageH;
-  const bx = b.x * stageW, by = b.y * stageH;
-  const dx = bx - ax, dy = by - ay;
-  const fx = ax - x, fy = ay - y;
-  const aa = dx * dx + dy * dy;
-  if (aa === 0) return null;
-  const bb = 2 * (fx * dx + fy * dy);
-  const cc = fx * fx + fy * fy - r2;
-  const disc = bb * bb - 4 * aa * cc;
-  if (disc <= 0) return null;
-  const root = Math.sqrt(disc);
-  const lo = Math.max(0, (-bb - root) / (2 * aa));
-  const hi = Math.min(1, (-bb + root) / (2 * aa));
-  return lo < hi ? [lo, hi] : null;
-}
-function strokeTouchesEraser(stroke, x, y, r2) {
-  if (!stroke.length) return false;
-  if (strokePointDistSq(stroke[0], x, y) < r2) return true;
-  for (let i = 1; i < stroke.length; i++) {
-    if (strokePointDistSq(stroke[i], x, y) < r2) return true;
-    if (segmentCircleRange(stroke[i - 1], stroke[i], x, y, r2)) return true;
-  }
-  return false;
-}
-function interpolateStrokePoint(a, b, t) {
-  const pt = { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t };
-  if (a.p !== undefined || b.p !== undefined) {
-    const pa = typeof a.p === 'number' ? a.p : 0.5;
-    const pb = typeof b.p === 'number' ? b.p : 0.5;
-    pt.p = pa + (pb - pa) * t;
-  }
-  return pt;
-}
-function clipStrokeOutsideCircle(stroke, x, y, r2) {
-  const pieces = [];
-  let piece = null;
-  const addPoint = (pt) => {
-    if (!piece) {
-      piece = copyStrokeMeta(stroke, []);
-      pieces.push(piece);
-    }
-    piece.push(pt);
-  };
-  const endPiece = () => { piece = null; };
-  const first = stroke[0];
-  if (strokePointDistSq(first, x, y) >= r2) addPoint(first);
-  for (let i = 1; i < stroke.length; i++) {
-    const a = stroke[i - 1], b = stroke[i];
-    const range = segmentCircleRange(a, b, x, y, r2);
-    if (!range) {
-      if (strokePointDistSq(b, x, y) < r2) {
-        endPiece();
-      } else {
-        if (!piece) addPoint(a); // segment starts on the circle boundary
-        addPoint(b);
-      }
-      continue;
-    }
-    const lo = range[0], hi = range[1];
-    if (lo > 1e-6) addPoint(interpolateStrokePoint(a, b, lo));
-    endPiece();
-    if (hi < 1 - 1e-6) {
-      addPoint(interpolateStrokePoint(a, b, hi));
-      addPoint(b);
-    }
-  }
-  return pieces;
-}
-function eraseStrokesAtPx(x, y, r2) {
-  if (!traceStrokes.length) return false;
-  let next = null;
-  let changed = false;
-  for (let i = 0; i < traceStrokes.length; i++) {
-    const stroke = traceStrokes[i];
-    if (!strokeTouchesEraser(stroke, x, y, r2)) {
-      if (next) next.push(stroke);
-      continue;
-    }
-    if (!next) next = traceStrokes.slice(0, i);
-    changed = true;
-    const pieces = clipStrokeOutsideCircle(stroke, x, y, r2);
-    for (let j = 0; j < pieces.length; j++) next.push(pieces[j]);
-  }
-  if (changed) traceStrokes = next;
-  return changed;
-}
-function eraseStrokesAlong(x0, y0, x1, y1) {
-  const r = eraserDiameter() / 2;
-  const r2 = r * r;
-  const X0 = x0 * stageW, Y0 = y0 * stageH;
-  const X1 = x1 * stageW, Y1 = y1 * stageH;
-  const dist = Math.hypot(X1 - X0, Y1 - Y0);
-  const steps = Math.max(1, Math.ceil(dist / Math.max(r * 0.6, 1)));
-  let changed = false;
-  for (let i = 0; i <= steps; i++) {
-    const t = i / steps;
-    if (eraseStrokesAtPx(X0 + (X1 - X0) * t, Y0 + (Y1 - Y0) * t, r2)) changed = true;
-  }
-  return changed;
-}
-function strokeUsesPressure(s) {
-  return !!(s && s.pen && state.prefs.penPressure && s.hasPressure);
-}
-
-function setDrawStyle(width) {
-  drawCtx.strokeStyle = cachedInkCol;
-  drawCtx.lineWidth = typeof width === 'number' ? width : baseBrushWidth();
-  drawCtx.lineCap = 'round';
-  drawCtx.lineJoin = 'round';
-}
-
-function drawSmoothStroke(ctx, s, scaleX, scaleY, limit, forEval = false, stopAtMid = false) {
-  const len = s.length;
-  if (!len) return 0;
-  const brushScale = Math.min(scaleX, scaleY);
-  const baseW = forEval ? Math.max(4, baseBrushWidth(brushScale)) : baseBrushWidth(brushScale);
-  const usePressure = strokeUsesPressure(s);
-  const end = limit !== null ? Math.min(len, limit) : len;
-  ctx.lineCap = 'round';
-  ctx.lineJoin = 'round';
-  if (!usePressure) {
-    ctx.lineWidth = baseW;
-    ctx.beginPath();
-    const x0 = s[0].x * scaleX, y0 = s[0].y * scaleY;
-    ctx.moveTo(x0, y0);
-    if (end === 1) {
-      ctx.lineTo(x0 + 0.1, y0 + 0.1);
-      ctx.stroke();
-      return 1;
-    }
-    for (let i = 1; i < end; i++) {
-      const p = s[i - 1], c = s[i];
-      ctx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, (p.x + c.x) * 0.5 * scaleX, (p.y + c.y) * 0.5 * scaleY);
-    }
-    if (end === len && !stopAtMid) {
-      const last = s[len - 1];
-      ctx.lineTo(last.x * scaleX, last.y * scaleY);
-    }
-    ctx.stroke();
-    return end;
-  }
-  // Pressure-sensitive pen stroke: draw smooth rounded midpoint segments with variable width
-  let lx = s[0].x * scaleX, ly = s[0].y * scaleY;
-  if (end === 1) {
-    ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(s[0].p, baseW, forEval));
-    ctx.beginPath();
-    ctx.moveTo(lx, ly);
-    ctx.lineTo(lx + 0.1, ly + 0.1);
-    ctx.stroke();
-    return 1;
-  }
-  for (let i = 1; i < end; i++) {
-    const p = s[i - 1], c = s[i];
-    const mx = (p.x + c.x) * 0.5 * scaleX;
-    const my = (p.y + c.y) * 0.5 * scaleY;
-    const avgP = ((p.p ?? 0.5) + (c.p ?? 0.5)) * 0.5;
-    ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(avgP, baseW, forEval));
-    ctx.beginPath();
-    ctx.moveTo(lx, ly);
-    ctx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, mx, my);
-    ctx.stroke();
-    lx = mx;
-    ly = my;
-  }
-  if (end === len && !stopAtMid) {
-    const last = s[len - 1];
-    ctx.lineWidth = Math.max(forEval ? 4 : 1, pressureWidth(last.p, baseW, forEval));
-    ctx.beginPath();
-    ctx.moveTo(lx, ly);
-    ctx.lineTo(last.x * scaleX, last.y * scaleY);
-    ctx.stroke();
-  }
-  return end;
-}
-
-function redrawUserStrokes(limitPoints = null, stopCurrentAtMid = false) {
-  drawCtx.clearRect(0, 0, stageW, stageH);
-  setDrawStyle();
-  let drawn = 0;
-  for (let k = 0; k < traceStrokes.length; k++) {
-    const rem = limitPoints !== null ? limitPoints - drawn : null;
-    if (rem !== null && rem <= 0) return;
-    drawn += drawSmoothStroke(drawCtx, traceStrokes[k], stageW, stageH, rem, false);
-  }
-  if (currentStroke && (limitPoints === null || drawn < limitPoints)) {
-    drawSmoothStroke(
-      drawCtx,
-      currentStroke,
-      stageW,
-      stageH,
-      limitPoints !== null ? limitPoints - drawn : null,
-      false,
-      stopCurrentAtMid
-    );
-  }
-}
-
-function flushLiveStroke() {
-  drawRaf = 0;
-  if (!currentStroke || drawHead >= currentStroke.length) return;
-  const s = currentStroke;
-  const scaleX = stageW, scaleY = stageH;
-  const baseW = baseBrushWidth(stageSize);
-  const usePressure = strokeUsesPressure(s);
-  // If real pressure arrived after the initial uniform dot, redraw once up to the latest midpoint
-  if (usePressure && !s.renderedWithPressure) {
-    s.renderedWithPressure = true;
-    redrawUserStrokes(null, true);
-    const last = s[s.length - 1];
-    drawLastMidX = s.length > 1 ? (s[s.length - 2].x + last.x) * 0.5 * scaleX : last.x * scaleX;
-    drawLastMidY = s.length > 1 ? (s[s.length - 2].y + last.y) * 0.5 * scaleY : last.y * scaleY;
-    drawHead = s.length;
-    return;
-  }
-  if (!usePressure) {
-    setDrawStyle(baseW);
-    drawCtx.beginPath();
-    drawCtx.moveTo(drawLastMidX, drawLastMidY);
-    for (let i = drawHead; i < s.length; i++) {
-      const p = s[i - 1], c = s[i];
-      const mx = (p.x + c.x) * 0.5 * scaleX;
-      const my = (p.y + c.y) * 0.5 * scaleY;
-      drawCtx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, mx, my);
-      drawLastMidX = mx;
-      drawLastMidY = my;
-    }
-    drawCtx.stroke();
-  } else {
-    drawCtx.strokeStyle = cachedInkCol;
-    drawCtx.lineCap = 'round';
-    drawCtx.lineJoin = 'round';
-    for (let i = drawHead; i < s.length; i++) {
-      const p = s[i - 1], c = s[i];
-      const mx = (p.x + c.x) * 0.5 * scaleX;
-      const my = (p.y + c.y) * 0.5 * scaleY;
-      const avgP = ((p.p ?? 0.5) + (c.p ?? 0.5)) * 0.5;
-      drawCtx.lineWidth = Math.max(1, pressureWidth(avgP, baseW, false));
-      drawCtx.beginPath();
-      drawCtx.moveTo(drawLastMidX, drawLastMidY);
-      drawCtx.quadraticCurveTo(p.x * scaleX, p.y * scaleY, mx, my);
-      drawCtx.stroke();
-      drawLastMidX = mx;
-      drawLastMidY = my;
-    }
-  }
-  drawHead = s.length;
-}
-
-function clearHeatOverlay() {
-  if (!heatActive) return;
-  heatCtx.clearRect(0, 0, stageW, stageH);
-  heatActive = false;
-}
-
-function clearHeatScores() {
-  $('hs-overall').textContent = '—';
-  $('hs-cov').textContent = '—';
-  $('hs-prec').textContent = '—';
-}
-
-function stopReplay() {
-  if (replayRaf) { cancelAnimationFrame(replayRaf); replayRaf = 0; }
-}
-
-function analyzeTrace() {
-  const isWord = padKind === 'word';
-  if (!traceStrokes.length) {
-    toast(isWord ? 'Draw the word first, then tap Analyze.' : 'Draw the letter first, then tap Analyze.');
-    return;
-  }
-  stopReplay();
-  if (cachedMaskKey !== currentMaskKey()) buildMaskForCurrentPad();
-
-  const n = DIST_GRID;
-  evalCtx.setTransform(1, 0, 0, 1, 0, 0);
-  evalCtx.clearRect(0, 0, n, n);
-  evalCtx.lineWidth = Math.max(4, baseBrushWidth(n));
-  evalCtx.lineCap = 'round';
-  evalCtx.lineJoin = 'round';
-  evalCtx.strokeStyle = '#000';
-  for (let k = 0; k < traceStrokes.length; k++) {
-    drawSmoothStroke(evalCtx, traceStrokes[k], n, n, null, true);
-  }
-
-  const uData = evalCtx.getImageData(0, 0, n, n).data;
-  const hd = heatImg.data;
-  hd.fill(0);
-  const innerR = 4.5, outerR = 11.5;
-  let uCount = 0, onPath = 0, nearPath = 0;
-
-  for (let i = 0; i < GRID_LEN; i++) {
-    if (uData[i * 4 + 3] > 60) {
-      userMask[i] = 1;
-      uCount++;
-      const dist = tplDist[i];
-      const p = i * 4;
-      if (dist <= innerR) {
-        onPath++;
-        hd[p] = 22; hd[p + 1] = 163; hd[p + 2] = 74; hd[p + 3] = 215;
-      } else if (dist <= outerR) {
-        nearPath++;
-        hd[p] = 245; hd[p + 1] = 158; hd[p + 2] = 11; hd[p + 3] = 205;
-      } else {
-        hd[p] = 239; hd[p + 1] = 68; hd[p + 2] = 68; hd[p + 3] = 205;
-      }
-    } else {
-      userMask[i] = 0;
-    }
-  }
-
-  computeChamferDist(userMask, userDist);
-  let covered = 0;
-  for (let i = 0; i < GRID_LEN; i++) {
-    if (tplMask[i]) {
-      if (userDist[i] <= 7.0) covered++;
-      else if (!userMask[i]) {
-        const p = i * 4;
-        hd[p] = 14; hd[p + 1] = 165; hd[p + 2] = 164; hd[p + 3] = 145;
-      }
-    }
-  }
-
-  evalCtx.putImageData(heatImg, 0, 0);
-  heatCtx.clearRect(0, 0, stageW, stageH);
-  heatCtx.drawImage(evalCanvas, 0, 0, stageW, stageH);
-  drawCtx.clearRect(0, 0, stageW, stageH);
-  heatActive = true;
-
-  const cov = tplCount ? Math.round((covered / tplCount) * 100) : 0;
-  const prec = uCount ? Math.round(((onPath + nearPath * 0.45) / uCount) * 100) : 0;
-  const overall = (cov + prec) > 0 ? Math.round((2 * cov * prec) / (cov + prec)) : 0;
-
-  $('hs-overall').textContent = `${overall}%`;
-  $('hs-cov').textContent = `${cov}%`;
-  $('hs-prec').textContent = `${prec}%`;
-
-  const writing = isWord ? getWordWriting(wordIdx) : getWriting(traceIdx);
-  const memLocked = traceMode === 'memory' && memReveal; // already checked; Clear to try again
-  if (!memLocked) {
-    writing.attempts++;
-    if (traceMode === 'memory') {
-      writing.bestMemory = Math.max(writing.bestMemory, overall);
-      memReveal = true;
-      renderTemplateCache(true);
-      syncTraceModeUI();
-    } else {
-      writing.lastTrace = overall;
-      writing.bestTrace = Math.max(writing.bestTrace, overall);
-    }
-    markActivity();
-    persistState();
-    updateTraceMeta();
-    if (!isWord) updateTraceTile(traceIdx);
-  }
-  if (traceMode === 'memory') {
-    if (memLocked) toast('Guide already revealed — tap Clear for a fresh memory try.', 3000);
-    else if (overall >= 70) toast(`From memory: ${overall}% — excellent!`, 3000);
-    else toast(`From memory: ${overall}% — compare with the guide and try again.`, 3000);
-  } else if (isWord) {
-    toast(overall >= 80 ? `Great word! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
-  } else {
-    toast(overall >= 80 ? `Great trace! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
-  }
-  if (!isWord && session && session.step === 1 && !memLocked) {
-    session.traceIdx = traceIdx;
-    session.ready = true;
-    session.score = overall;
-    renderSessionBar();
-  }
 }
 
 function updateTraceMeta() {
@@ -2509,18 +1702,32 @@ function syncPadKindDom() {
     : t('traceCanvasLabel'));
 }
 
+function currentPadGuide() {
+  if (padKind === 'word') {
+    const w = WORDS[wordIdx];
+    return { kind: 'word', id: wordIdx, text: w ? w.text : '' };
+  }
+  const it = ITEMS[traceIdx];
+  return { kind: 'letter', id: traceIdx, ch: it ? it.ch : '' };
+}
+
+function markPenDetected() {
+  if (!penDetected) {
+    penDetected = true;
+    if (stylusBarEl) stylusBarEl.hidden = false;
+  }
+}
+
 function resetPadSurface() {
-  resetActiveStroke();
-  if (traceTool !== 'draw') { traceTool = 'draw'; syncTraceToolUI(); }
-  traceStrokes = [];
   memReveal = false;
-  stopReplay();
-  hideStylusCursor();
-  clearHeatOverlay();
-  clearHeatScores();
-  tplCacheKey = '';
-  tplShownKey = '';
-  cachedMaskKey = '';
+  if (tracePad) {
+    syncTracePadSettings();
+    tracePad.clear();
+    if (tracePad.getTool() !== 'draw') tracePad.setTool('draw');
+    tracePad.setGuide(currentPadGuide());
+    tracePad.remeasure();
+  }
+  syncTraceToolUI();
 }
 
 function selectTraceGlyph(idx) {
@@ -2531,9 +1738,9 @@ function selectTraceGlyph(idx) {
   resetPadSurface();
   updateTraceMeta();
   if (currentTab === 'trace') {
-    resizeTraceCanvas();
-    renderTemplateCache(false);
-    redrawUserStrokes();
+    tracePad.resize();
+    tracePad.renderGuide(false);
+    tracePad.redrawStrokes();
   }
   renderTracePicker();
   syncTraceModeUI();
@@ -2557,9 +1764,9 @@ function selectWordPad(idx, opts) {
   updateTraceMeta();
   syncTraceModeUI();
   if (currentTab === 'trace') {
-    resizeTraceCanvas();
-    renderTemplateCache(true);
-    redrawUserStrokes();
+    tracePad.resize();
+    tracePad.renderGuide(true);
+    tracePad.redrawStrokes();
   }
   if (currentTab === 'trace' && !o.noNav && !navApplying) {
     replaceNav({ tab: 'trace', padKind: 'word', wordIdx: idx, modal: false });
@@ -2605,218 +1812,6 @@ function closeWordPad() {
     return;
   }
   switchTab('words');
-}
-
-function initTracePointer() {
-  function getNormPt(e, isPen) {
-    const r = stageRect || drawCanvas.getBoundingClientRect();
-    const rawP = isPen && typeof e.pressure === 'number' && e.pressure > 0 ? e.pressure : 0.5;
-    return {
-      x: Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)),
-      y: Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)),
-      p: rawP,
-    };
-  }
-  function cancelActiveStroke() {
-    resetActiveStroke();
-    redrawUserStrokes();
-  }
-  // Guard against iOS long-press callout, selection loupe, and Scribble hijacking the canvas
-  drawCanvas.addEventListener('touchstart', (e) => { e.preventDefault(); }, { passive: false });
-  drawCanvas.addEventListener('contextmenu', (e) => { e.preventDefault(); });
-  drawCanvas.addEventListener('pointerenter', (e) => {
-    if (e.pointerType === 'pen') hoverRect = drawCanvas.getBoundingClientRect();
-  });
-  window.addEventListener('scroll', hideStylusCursor, { passive: true });
-  window.addEventListener('resize', hideStylusCursor);
-  window.addEventListener('blur', hideStylusCursor);
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) hideStylusCursor();
-  });
-  window.addEventListener('pointermove', (e) => {
-    if (e.pointerType !== 'pen' && !traceErasing) hideStylusCursor();
-  }, { passive: true });
-  window.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'pen' && !traceErasing) hideStylusCursor();
-  }, { capture: true, passive: true });
-
-  drawCanvas.addEventListener('pointerdown', (e) => {
-    const isPen = e.pointerType === 'pen';
-    const isTouch = e.pointerType === 'touch';
-    const isMouse = e.pointerType === 'mouse';
-    if (isPen) {
-      markPenDetected();
-      // Eraser end on S Pen / Surface Pen / Wacom (button 5 or buttons bit 32)
-      if (e.button === 5 || (e.buttons & 32) !== 0) {
-        e.preventDefault();
-        hideStylusCursor();
-        undoLastStroke(true);
-        return;
-      }
-      if (e.button !== 0 && e.button !== -1) return;
-      // Palm-lands-before-nib race: if a touch stroke just started, cancel it and let the pen draw
-      if (traceDrawing && activePointerType === 'touch' && performance.now() - strokeStartTime < 180) {
-        cancelActiveStroke();
-      }
-    } else if (isMouse) {
-      if (e.button !== 0) return;
-    } else if (isTouch) {
-      // Palm rejection: ignore touch in stylus-only mode or right after a pen event
-      if (state.prefs.stylusOnly || (performance.now() - lastPenTime < 700)) {
-        e.preventDefault();
-        return;
-      }
-    }
-    if ((!e.isPrimary && !isPen) || traceDrawing || traceErasing) return;
-    e.preventDefault();
-    hideStylusCursor();
-    if (traceTool === 'erase') {
-      const wasReplay = replayRaf !== 0;
-      stopReplay();
-      const wasHeat = heatActive;
-      if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
-      stageRect = drawCanvas.getBoundingClientRect();
-      try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
-      traceErasing = true;
-      drawCanvas.classList.add('erasing');
-      activePointerType = e.pointerType;
-      activePointerId = e.pointerId;
-      showEraserPressCursor(e.clientX - stageRect.left, e.clientY - stageRect.top);
-      const ep = getNormPt(e, isPen);
-      eraserLastX = ep.x;
-      eraserLastY = ep.y;
-      const changed = eraseStrokesAlong(ep.x, ep.y, ep.x, ep.y);
-      if (changed || wasHeat || wasReplay) redrawUserStrokes();
-      return;
-    }
-    if (heatActive) { clearHeatOverlay(); clearHeatScores(); redrawUserStrokes(); }
-    stopReplay();
-    stageRect = drawCanvas.getBoundingClientRect();
-    try { drawCanvas.setPointerCapture(e.pointerId); } catch (_) {}
-    traceDrawing = true;
-    activePointerType = e.pointerType;
-    activePointerId = e.pointerId;
-    strokeStartTime = performance.now();
-    const p = getNormPt(e, isPen);
-    currentStroke = [p];
-    currentStroke.pen = isPen;
-    currentStroke.hasPressure = isPen && typeof e.pressure === 'number' && e.pressure > 0 && Math.abs(e.pressure - 0.5) > 0.01;
-    currentStroke.renderedWithPressure = strokeUsesPressure(currentStroke);
-    const x0 = p.x * stageW, y0 = p.y * stageH;
-    drawLastMidX = x0;
-    drawLastMidY = y0;
-    drawHead = 1;
-    const w0 = strokeUsesPressure(currentStroke)
-      ? Math.max(1, pressureWidth(p.p, baseBrushWidth(), false))
-      : baseBrushWidth();
-    setDrawStyle(w0);
-    drawCtx.beginPath();
-    drawCtx.moveTo(x0, y0);
-    drawCtx.lineTo(x0 + 0.1, y0 + 0.1);
-    drawCtx.stroke();
-  });
-
-  drawCanvas.addEventListener('pointermove', (e) => {
-    const isPen = e.pointerType === 'pen';
-    if (isPen) markPenDetected();
-    if (traceErasing) {
-      if (activePointerId !== null && e.pointerId !== activePointerId) return;
-      e.preventDefault();
-      if (stageRect) showEraserPressCursor(e.clientX - stageRect.left, e.clientY - stageRect.top);
-      const pt = getNormPt(e, isPen);
-      if (eraseStrokesAlong(eraserLastX, eraserLastY, pt.x, pt.y)) redrawUserStrokes();
-      eraserLastX = pt.x;
-      eraserLastY = pt.y;
-      return;
-    }
-    // Stylus hover preview (Apple Pencil Pro/M2+, S Pen)
-    if (isPen && !traceDrawing && e.buttons === 0) {
-      if (!hoverRect) hoverRect = drawCanvas.getBoundingClientRect();
-      const x = e.clientX - hoverRect.left;
-      const y = e.clientY - hoverRect.top;
-      if (x < 0 || y < 0 || x > hoverRect.width || y > hoverRect.height) {
-        hideStylusCursor();
-        return;
-      }
-      showStylusCursor(x, y);
-      return;
-    }
-    if (!traceDrawing || !currentStroke) return;
-    if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    if (!e.isPrimary && activePointerType !== e.pointerType) return;
-    if (e.pointerType === 'touch' && state.prefs.stylusOnly) {
-      cancelActiveStroke();
-      return;
-    }
-    e.preventDefault();
-    const events = typeof e.getCoalescedEvents === 'function' ? e.getCoalescedEvents() : null;
-    const batch = events && events.length ? events : [e];
-    const minDistSq = isPen ? 0.000009 : 0.000016;
-    let added = false;
-    for (let i = 0; i < batch.length; i++) {
-      const ev = batch[i];
-      const p = getNormPt(ev, isPen);
-      if (isPen && typeof ev.pressure === 'number' && ev.pressure > 0 && Math.abs(ev.pressure - 0.5) > 0.01) {
-        currentStroke.hasPressure = true;
-      }
-      const last = currentStroke[currentStroke.length - 1];
-      const dx = p.x - last.x, dy = p.y - last.y;
-      if (dx * dx + dy * dy >= minDistSq) {
-        currentStroke.push(p);
-        added = true;
-      }
-    }
-    if (added && !drawRaf) drawRaf = requestAnimationFrame(flushLiveStroke);
-  });
-
-  function endDraw(e) {
-    if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
-    if (!traceDrawing) return;
-    traceDrawing = false;
-    activePointerType = null;
-    activePointerId = null;
-    if (drawRaf) { cancelAnimationFrame(drawRaf); drawRaf = 0; }
-    if (currentStroke && currentStroke.length) {
-      flushLiveStroke();
-      if (currentStroke.length > 1) {
-        const last = currentStroke[currentStroke.length - 1];
-        const w = strokeUsesPressure(currentStroke)
-          ? Math.max(1, pressureWidth(last.p, baseBrushWidth(), false))
-          : baseBrushWidth();
-        setDrawStyle(w);
-        drawCtx.beginPath();
-        drawCtx.moveTo(drawLastMidX, drawLastMidY);
-        drawCtx.lineTo(last.x * stageW, last.y * stageH);
-        drawCtx.stroke();
-      }
-      traceStrokes.push(currentStroke);
-    }
-    currentStroke = null;
-    stageRect = null;
-  }
-  function endErase(e) {
-    if (!traceErasing) return;
-    if (e && activePointerId !== null && e.pointerId !== activePointerId) return;
-    resetActiveStroke();
-  }
-  drawCanvas.addEventListener('pointerup', (e) => {
-    if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    if (traceErasing) endErase(e);
-    else endDraw(e);
-    hideStylusCursor();
-  });
-  drawCanvas.addEventListener('pointercancel', (e) => {
-    if (activePointerId !== null && e.pointerId !== activePointerId) return;
-    if (traceErasing) endErase(e);
-    else endDraw(e);
-    hideStylusCursor();
-  });
-  drawCanvas.addEventListener('pointerleave', () => {
-    if (!traceErasing) hideStylusCursor();
-  });
-  drawCanvas.addEventListener('pointerout', (e) => {
-    if (e.pointerType === 'pen' && !traceErasing) hideStylusCursor();
-  });
 }
 
 // --- MATRIX (letter grid and vowel-sign table) ---------------------------------------------------
@@ -3711,10 +2706,110 @@ function renderSessionBar() {
 let traceMode = state.prefs.traceMode; // 'trace' over the guide, or write from 'memory'
 let memReveal = false;
 let traceUnit = -1;
-function guideOpacity() {
-  if (traceMode === 'memory') return memReveal ? Math.max(state.prefs.guideOpacity, 30) : 0;
-  return state.prefs.guideOpacity;
+
+function clearHeatScores() {
+  $('hs-overall').textContent = '—';
+  $('hs-cov').textContent = '—';
+  $('hs-prec').textContent = '—';
 }
+
+tracePad = window.ScriptStudio.createScribblePad(drawCanvas, {
+  stage: $('canvas-stage'),
+  templateCanvas: $('trace-template'),
+  heatCanvas: $('trace-heat'),
+  stylusCursor: $('stylus-cursor'),
+  glyphs: PACK.glyphs || null,
+  displayGlyph,
+  theme: {
+    name: currentTheme,
+    gridCol: cachedGridCol,
+    guideCol: cachedGuideCol,
+    inkCol: cachedInkCol,
+    fontTarget: cachedFontTarget,
+  },
+  guide: currentPadGuide(),
+  mode: traceMode,
+  guideRevealed: memReveal,
+  guideOpacity: state.prefs.guideOpacity,
+  gridVisible: state.prefs.showGrid,
+  brushSize: state.prefs.brushSize,
+  pressureEnabled: state.prefs.penPressure,
+  stylusOnly: state.prefs.stylusOnly,
+  tool: 'draw',
+  onScore(score) {
+    $('hs-overall').textContent = `${score.overall}%`;
+    $('hs-cov').textContent = `${score.coverage}%`;
+    $('hs-prec').textContent = `${score.precision}%`;
+  },
+  onScoreCleared: clearHeatScores,
+  onPenDetected: markPenDetected,
+  onEraserUndo() { toast('Erased last stroke.', 1400); },
+});
+
+function syncTracePadSettings() {
+  if (!tracePad) return;
+  tracePad.setTheme({
+    name: currentTheme,
+    gridCol: cachedGridCol,
+    guideCol: cachedGuideCol,
+    inkCol: cachedInkCol,
+    fontTarget: cachedFontTarget,
+  });
+  tracePad.setMode(traceMode);
+  tracePad.setGuideRevealed(memReveal);
+  tracePad.setGuideOpacity(state.prefs.guideOpacity);
+  tracePad.setGridVisible(state.prefs.showGrid);
+  tracePad.setBrushSize(state.prefs.brushSize);
+  tracePad.setStylusOnly(state.prefs.stylusOnly);
+  tracePad.setPressureEnabled(state.prefs.penPressure);
+}
+
+function analyzeTrace() {
+  const isWord = padKind === 'word';
+  if (!tracePad || !tracePad.hasStrokes()) {
+    toast(isWord ? 'Draw the word first, then tap Analyze.' : 'Draw the letter first, then tap Analyze.');
+    return;
+  }
+  const result = tracePad.analyze();
+  if (!result) return;
+  const { overall } = result;
+
+  const writing = isWord ? getWordWriting(wordIdx) : getWriting(traceIdx);
+  const memLocked = traceMode === 'memory' && memReveal; // already checked; Clear to try again
+  if (!memLocked) {
+    writing.attempts++;
+    if (traceMode === 'memory') {
+      writing.bestMemory = Math.max(writing.bestMemory, overall);
+      memReveal = true;
+      tracePad.setGuideRevealed(true);
+      tracePad.renderGuide(true);
+      syncTraceModeUI();
+    } else {
+      writing.lastTrace = overall;
+      writing.bestTrace = Math.max(writing.bestTrace, overall);
+    }
+    markActivity();
+    persistState();
+    updateTraceMeta();
+    if (!isWord) updateTraceTile(traceIdx);
+  }
+  if (traceMode === 'memory') {
+    if (memLocked) toast('Guide already revealed — tap Clear for a fresh memory try.', 3000);
+    else if (overall >= 70) toast(`From memory: ${overall}% — excellent!`, 3000);
+    else toast(`From memory: ${overall}% — compare with the guide and try again.`, 3000);
+  } else if (isWord) {
+    toast(overall >= 80 ? `Great word! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
+  } else {
+    toast(overall >= 80 ? `Great trace! ${overall}%` : `Scored ${overall}% — follow the teal gaps.`);
+  }
+  if (!isWord && session && session.step === 1 && !memLocked) {
+    session.traceIdx = traceIdx;
+    session.ready = true;
+    session.score = overall;
+    renderSessionBar();
+  }
+}
+
 function syncTraceModeUI() {
   const isWord = padKind === 'word';
   document.querySelectorAll('#trace-mode .seg-btn').forEach((b) => {
@@ -3751,21 +2846,18 @@ function syncTraceModeUI() {
 }
 function syncTraceToolUI() {
   const btn = $('btn-eraser');
+  const erasingTool = !!tracePad && tracePad.getTool() === 'erase';
   if (btn) {
-    const on = traceTool === 'erase';
-    btn.classList.toggle('active', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.classList.toggle('active', erasingTool);
+    btn.setAttribute('aria-pressed', erasingTool ? 'true' : 'false');
   }
-  drawCanvas.classList.toggle('eraser', traceTool === 'erase');
+  drawCanvas.classList.toggle('eraser', erasingTool);
 }
 function setTraceTool(tool) {
+  if (!tracePad) return;
   const next = tool === 'erase' ? 'erase' : 'draw';
-  if (next === traceTool) return;
-  traceTool = next;
-  stopReplay();
-  resetActiveStroke();
-  if (!heatActive) redrawUserStrokes();
-  hideStylusCursor();
+  if (next === tracePad.getTool()) return;
+  tracePad.setTool(next);
   syncTraceToolUI();
 }
 function setTraceMode(m) {
@@ -3774,13 +2866,12 @@ function setTraceMode(m) {
   state.prefs.traceMode = m;
   memReveal = false;
   persistState();
-  stopReplay();
-  resetActiveStroke();
-  clearHeatOverlay();
-  clearHeatScores();
-  traceStrokes = [];
-  renderTemplateCache(true);
-  redrawUserStrokes();
+  tracePad.setMode(traceMode);
+  tracePad.setGuideRevealed(false);
+  tracePad.setGuideOpacity(state.prefs.guideOpacity);
+  tracePad.clear();
+  tracePad.renderGuide(true);
+  tracePad.redrawStrokes();
   syncTraceModeUI();
   updateTraceMeta();
   if (padKind === 'letter') renderTracePicker(true);
@@ -4106,12 +3197,12 @@ function applyPadPosition(resize = false) {
   const sel = $('pad-pos-select');
   if (sel) sel.value = pos;
   if (resize && currentTab === 'trace') {
-    hideStylusCursor();
+    tracePad.hideCursor();
     requestAnimationFrame(() => {
-      if (resizeTraceCanvas()) {
-        stopReplay();
-        renderTemplateCache(true);
-        if (!heatActive) redrawUserStrokes();
+      if (tracePad.resize()) {
+        tracePad.stopReplay();
+        tracePad.renderGuide(true);
+        if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
       }
     });
   }
@@ -4133,6 +3224,7 @@ function syncTraceControls() {
   $('stylus-only-toggle').checked = state.prefs.stylusOnly;
   $('stylus-pressure-toggle').checked = state.prefs.penPressure;
   if (stylusBarEl) stylusBarEl.hidden = !(penDetected || state.prefs.stylusOnly);
+  syncTracePadSettings();
   syncTraceToolUI();
   applyPadPosition(true);
 }
@@ -4151,15 +3243,9 @@ function resetQuizState() {
   }
 }
 function clearTraceCanvasState() {
-  resetActiveStroke();
-  hideStylusCursor();
-  traceStrokes = [];
-  stopReplay();
-  clearHeatOverlay();
-  clearHeatScores();
+  tracePad.clear();
   traceUnit = -1;
   qUnit = -1;
-  redrawUserStrokes();
 }
 function refreshActiveViews() {
   traceMode = state.prefs.traceMode;
@@ -4342,7 +3428,6 @@ $('srs-study-more').addEventListener('click', () => {
 });
 
 // Trace + delegated look-alike & picker handlers
-initTracePointer();
 $('word-pad-back').addEventListener('click', closeWordPad);
 $('tr-look-wrap').addEventListener('click', (e) => {
   const b = e.target.closest('[data-jump]');
@@ -4353,49 +3438,27 @@ $('trace-picker').addEventListener('click', (e) => {
   if (b) selectTraceGlyph(+b.dataset.gi);
 });
 $('btn-analyze').addEventListener('click', analyzeTrace);
-$('btn-undo').addEventListener('click', () => undoLastStroke(false));
+$('btn-undo').addEventListener('click', () => tracePad.undo());
 $('btn-eraser').addEventListener('click', () => {
-  setTraceTool(traceTool === 'erase' ? 'draw' : 'erase');
+  setTraceTool(tracePad.getTool() === 'erase' ? 'draw' : 'erase');
 });
 $('btn-clear').addEventListener('click', () => {
-  if (!traceStrokes.length && !heatActive && !memReveal && !traceDrawing && !currentStroke) return;
-  stopReplay();
-  resetActiveStroke();
-  hideStylusCursor();
-  traceStrokes = [];
-  clearHeatOverlay();
-  clearHeatScores();
+  if (!tracePad.hasStrokes() && !tracePad.isHeatActive() && !memReveal && !tracePad.isDrawing()) return;
+  tracePad.clear();
   if (memReveal) {
     memReveal = false;
-    renderTemplateCache(true);
+    tracePad.setGuideRevealed(false);
+    tracePad.renderGuide(true);
     updateTraceMeta();
     syncTraceModeUI();
   }
-  redrawUserStrokes();
 });
 document.querySelectorAll('#trace-mode .seg-btn').forEach((b) => {
   b.addEventListener('click', () => setTraceMode(b.dataset.tm));
 });
 $('btn-replay').addEventListener('click', () => {
-  if (!traceStrokes.length) { toast('Nothing to replay yet.'); return; }
-  clearHeatOverlay();
-  clearHeatScores();
-  stopReplay();
-  let totalPts = 0;
-  for (let i = 0; i < traceStrokes.length; i++) totalPts += traceStrokes[i].length;
-  const dur = Math.min(1100, Math.max(400, totalPts * 12));
-  const t0 = performance.now();
-  const step = (now) => {
-    const p = Math.min(1, (now - t0) / dur);
-    if (p >= 1) {
-      redrawUserStrokes();
-      replayRaf = 0;
-      return;
-    }
-    redrawUserStrokes(Math.max(1, Math.ceil(totalPts * p)));
-    replayRaf = requestAnimationFrame(step);
-  };
-  replayRaf = requestAnimationFrame(step);
+  if (!tracePad.hasStrokes()) { toast('Nothing to replay yet.'); return; }
+  tracePad.replay();
 });
 $('btn-mark-done').addEventListener('click', () => {
   const before = progressSnapshot();
@@ -4436,33 +3499,38 @@ const brushSlider = $('brush-size'), lblBrush = $('lbl-brush');
 gridToggle.addEventListener('change', (e) => {
   state.prefs.showGrid = e.target.checked;
   persistState();
-  renderTemplateCache(true);
+  tracePad.setGridVisible(state.prefs.showGrid);
+  tracePad.renderGuide(true);
 });
 opacitySlider.addEventListener('input', (e) => {
   state.prefs.guideOpacity = clampInt(e.target.value, 0, 60, 22);
   lblOpacity.textContent = `${state.prefs.guideOpacity}%`;
   scheduleSave();
-  renderTemplateCache(true);
+  tracePad.setGuideOpacity(state.prefs.guideOpacity);
+  tracePad.renderGuide(true);
 });
 opacitySlider.addEventListener('change', persistState);
 brushSlider.addEventListener('input', (e) => {
   state.prefs.brushSize = clampInt(e.target.value, 6, 28, 14);
   lblBrush.textContent = `${state.prefs.brushSize}px`;
   scheduleSave();
-  if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
-  redrawUserStrokes();
+  tracePad.setBrushSize(state.prefs.brushSize);
+  if (tracePad.isHeatActive()) tracePad.clearHeat();
+  tracePad.redrawStrokes();
 });
 brushSlider.addEventListener('change', persistState);
 $('stylus-only-toggle').addEventListener('change', (e) => {
   state.prefs.stylusOnly = e.target.checked;
+  tracePad.setStylusOnly(state.prefs.stylusOnly);
   persistState();
   toast(state.prefs.stylusOnly ? 'Stylus-only mode on — finger & palm touches ignored.' : 'Stylus & touch both enabled.', 2200);
 });
 $('stylus-pressure-toggle').addEventListener('change', (e) => {
   state.prefs.penPressure = e.target.checked;
+  tracePad.setPressureEnabled(state.prefs.penPressure);
   persistState();
-  if (heatActive) { clearHeatOverlay(); clearHeatScores(); }
-  redrawUserStrokes();
+  if (tracePad.isHeatActive()) tracePad.clearHeat();
+  tracePad.redrawStrokes();
 });
 document.querySelectorAll('#pad-pos-control .pad-pos-btn').forEach((btn) => {
   btn.addEventListener('click', () => setPadPosition(btn.dataset.padPos));
@@ -4492,9 +3560,9 @@ window.addEventListener('resize', () => {
   if (currentTab !== 'trace' || _resizeRaf) return;
   _resizeRaf = requestAnimationFrame(() => {
     _resizeRaf = 0;
-    if (resizeTraceCanvas()) {
-      renderTemplateCache(true);
-      if (!heatActive) redrawUserStrokes();
+    if (tracePad.resize()) {
+      tracePad.renderGuide(true);
+      if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
     }
   });
 });
@@ -4797,10 +3865,8 @@ if (LANG.font && LANG.font.family && document.fonts && document.fonts.load) {
   if (document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', remeasureGuide);
 }
 function remeasureGuide() {
-  cachedMaskKey = '';
-  tplCacheKey = '';
-  tplShownKey = '';
-  if (currentTab === 'trace') renderTemplateCache(true);
+  tracePad.remeasure();
+  if (currentTab === 'trace') tracePad.renderGuide(true);
 }
 
 // --- START-UP ------------------------------------------------------------------------------------

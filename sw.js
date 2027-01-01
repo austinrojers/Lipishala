@@ -19,6 +19,7 @@ const CORE_ASSETS = [
   './core/phonemes.js',
   './core/translit.js',
   './core/loader.js',
+  './core/scribble-pad.js',
   './core/app.js',
   './languages/index.js',
   './fonts/fonts.css',

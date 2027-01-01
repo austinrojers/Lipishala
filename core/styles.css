@@ -693,6 +693,18 @@ main {
 }
 
 /* ---- Trace: drawing canvas, controls, heat-map and letter picker --------------------------- */
+#view-trace .section-head {
+  position: relative;
+}
+@media (min-width: 861px) {
+  #view-trace #pad-pos-control {
+    position: absolute;
+    left: 50%;
+    top: -2px;
+    transform: translateX(-50%);
+    z-index: 1;
+  }
+}
 .trace-head-actions {
   display: flex;
   align-items: center;

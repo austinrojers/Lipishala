@@ -242,35 +242,35 @@
           <h1 id="trace-title">Tracing Studio</h1>
           <p id="trace-sub">Trace over the faint guide letter, then tap Analyze for a heat-map score</p>
         </div>
+        <div class="pad-pos-group large-screen-only" id="pad-pos-control" role="group" aria-label="Scratch pad position">
+          <span class="pad-pos-label" aria-hidden="true">Pad</span>
+          <button type="button" class="pad-pos-btn active" data-pad-pos="left" aria-pressed="true" title="Pad on left (default)" aria-label="Scratch pad on left">
+            <svg viewBox="0 0 18 14" fill="none" aria-hidden="true">
+              <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
+              <rect x="2.6" y="2.6" width="6.4" height="8.8" rx="1.2" fill="currentColor"/>
+              <rect x="10.6" y="2.8" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
+              <rect x="10.6" y="7.6" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
+            </svg>
+          </button>
+          <button type="button" class="pad-pos-btn" data-pad-pos="center" aria-pressed="false" title="Pad in middle" aria-label="Scratch pad in middle">
+            <svg viewBox="0 0 18 14" fill="none" aria-hidden="true">
+              <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
+              <rect x="2.4" y="2.6" width="2.8" height="8.8" rx="0.8" fill="currentColor" opacity="0.28"/>
+              <rect x="6.2" y="2.6" width="5.6" height="8.8" rx="1.2" fill="currentColor"/>
+              <rect x="12.8" y="2.6" width="2.8" height="8.8" rx="0.8" fill="currentColor" opacity="0.28"/>
+            </svg>
+          </button>
+          <button type="button" class="pad-pos-btn" data-pad-pos="right" aria-pressed="false" title="Pad on right" aria-label="Scratch pad on right">
+            <svg viewBox="0 0 18 14" fill="none" aria-hidden="true">
+              <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
+              <rect x="2.6" y="2.8" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
+              <rect x="2.6" y="7.6" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
+              <rect x="9" y="2.6" width="6.4" height="8.8" rx="1.2" fill="currentColor"/>
+            </svg>
+          </button>
+        </div>
         <div class="trace-head-actions">
           <button type="button" class="btn btn-sm word-pad-back" id="word-pad-back" hidden>← Words</button>
-          <div class="pad-pos-group large-screen-only" id="pad-pos-control" role="group" aria-label="Scratch pad position">
-            <span class="pad-pos-label" aria-hidden="true">Pad</span>
-            <button type="button" class="pad-pos-btn active" data-pad-pos="left" aria-pressed="true" title="Pad on left (default)" aria-label="Scratch pad on left">
-              <svg viewBox="0 0 18 14" fill="none" aria-hidden="true">
-                <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
-                <rect x="2.6" y="2.6" width="6.4" height="8.8" rx="1.2" fill="currentColor"/>
-                <rect x="10.6" y="2.8" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
-                <rect x="10.6" y="7.6" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
-              </svg>
-            </button>
-            <button type="button" class="pad-pos-btn" data-pad-pos="center" aria-pressed="false" title="Pad in middle" aria-label="Scratch pad in middle">
-              <svg viewBox="0 0 18 14" fill="none" aria-hidden="true">
-                <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
-                <rect x="2.4" y="2.6" width="2.8" height="8.8" rx="0.8" fill="currentColor" opacity="0.28"/>
-                <rect x="6.2" y="2.6" width="5.6" height="8.8" rx="1.2" fill="currentColor"/>
-                <rect x="12.8" y="2.6" width="2.8" height="8.8" rx="0.8" fill="currentColor" opacity="0.28"/>
-              </svg>
-            </button>
-            <button type="button" class="pad-pos-btn" data-pad-pos="right" aria-pressed="false" title="Pad on right" aria-label="Scratch pad on right">
-              <svg viewBox="0 0 18 14" fill="none" aria-hidden="true">
-                <rect x="0.75" y="0.75" width="16.5" height="12.5" rx="2.5" stroke="currentColor" stroke-width="1.2" opacity="0.45"/>
-                <rect x="2.6" y="2.8" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
-                <rect x="2.6" y="7.6" width="4.8" height="3.6" rx="0.9" fill="currentColor" opacity="0.28"/>
-                <rect x="9" y="2.6" width="6.4" height="8.8" rx="1.2" fill="currentColor"/>
-              </svg>
-            </button>
-          </div>
           <div class="trace-nav-btns">
             <button class="btn btn-sm" id="trace-prev">← Prev</button>
             <button class="btn btn-sm" id="trace-next">Next →</button>

@@ -129,6 +129,7 @@ lipishala/
 │   ├── phonemes.js            #   canonical ASCII phoneme list & default fallbacks
 │   ├── translit.js            #   encode-only cross-script engine (abugida, alphabet)
 │   ├── loader.js              #   picks the language, loads pack & script.js files, starts app.js
+│   ├── scribble-pad.js        #   reusable scribble pad engine (rendering, input, scoring)
 │   ├── app.js                 #   all app logic
 │   └── styles.css             #   all styles
 ├── fonts/                     # Shared bundled fonts (one file per script/weight)
