@@ -26,7 +26,7 @@ const FONT = (name) => [`../../fonts/${name}-400.woff2`, `../../fonts/${name}-60
 const FONT_LICENCE = '../../fonts/OFL.txt';
 
 // Single source of truth for the app & service-worker cache version
-self.SCRIPT_STUDIO_VERSION = '3.1';
+self.SCRIPT_STUDIO_VERSION = '3.5';
 
 self.SCRIPT_STUDIO_LANGUAGES = [
   {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#0e6f64" id="meta-theme">
-  <meta name="description" content="Lipishala — The School of Scripts. Learn to read and write new scripts, offline: spaced-repetition review, tracing with heat-map feedback, a phonetic matrix and everyday words.">
+  <meta name="description" content="Lipishala — The School of Scripts. Learn to read and write new scripts, offline: spaced-repetition review, guided writing practice, a phonetic matrix and everyday words.">
   <title>Lipishala — The School of Scripts</title>
   <!-- App manifest; core/loader.js and core/app.js swap between light and dark variants. -->
   <link rel="icon" href="icons/light/icon.svg" type="image/svg+xml" id="favicon-svg">
@@ -240,7 +240,7 @@
       <div class="section-head">
         <div>
           <h1 id="trace-title">Tracing Studio</h1>
-          <p id="trace-sub">Trace over the faint guide letter, then tap Analyze for a heat-map score</p>
+          <p id="trace-sub">Trace over the faint guide letter, or switch to Write from memory</p>
         </div>
         <div class="pad-pos-group large-screen-only" id="pad-pos-control" role="group" aria-label="Scratch pad position">
           <span class="pad-pos-label" aria-hidden="true">Pad</span>
@@ -301,14 +301,12 @@
               guide</button>
             <button type="button" class="seg-btn" data-tm="memory" aria-pressed="false">Write from memory</button>
           </div>
-          <div class="mem-prompt" id="mem-prompt" aria-live="polite"></div>
           <div class="canvas-head">
             <div style="display:flex;gap:6px;align-items:center">
               <span class="tag tag-accent" id="tr-cat-tag">Swaram</span>
-              <span class="tag" id="tr-best-tag">Best: —</span>
             </div>
-            <label class="toggle-chip" style="padding:4px 9px;font-size:11.5px"><input type="checkbox" id="trace-grid-toggle" checked>
-              Grid
+            <label class="toggle-chip" style="padding:4px 9px;font-size:11.5px" title="Show two notebook guide lines"><input type="checkbox" id="trace-grid-toggle" checked>
+              Lines
             </label>
           </div>
           <div class="rotate-hint" id="rotate-hint" role="note">
@@ -317,7 +315,6 @@
           </div>
           <div class="canvas-stage" id="canvas-stage">
             <canvas id="trace-template" aria-hidden="true"></canvas>
-            <canvas id="trace-heat" aria-hidden="true"></canvas>
             <canvas id="trace-draw" role="img" data-text-aria="traceCanvasLabel"></canvas>
             <div class="stylus-cursor" id="stylus-cursor" aria-hidden="true"></div>
           </div>
@@ -327,12 +324,11 @@
             <label class="toggle-chip"><input type="checkbox" id="stylus-pressure-toggle" checked> Pressure</label>
           </div>
           <div class="trace-controls">
-            <button class="btn btn-primary btn-sm" id="btn-analyze">Analyze Heat-Map</button>
-            <button class="btn btn-sm" id="btn-replay">Replay</button>
             <button class="btn btn-sm" id="btn-undo">Undo</button>
             <button class="btn btn-sm" id="btn-clear">Clear</button>
             <button class="btn btn-sm" id="btn-eraser" type="button" aria-pressed="false" title="Erase ink — drag over the canvas to erase just that area">Erase</button>
-            <button class="btn btn-sm" id="btn-mark-done">Mark Practiced</button>
+            <button class="btn btn-sm" id="btn-replay">Replay</button>
+            <button class="btn btn-primary btn-sm" id="btn-mark-done">Mark Practiced</button>
           </div>
           <div class="trace-sliders">
             <label class="slider-row">
@@ -343,28 +339,6 @@
               <span class="slider-label">Brush Width (<span id="lbl-brush">14px</span>)</span>
               <input type="range" id="brush-size" min="6" max="28" value="14">
             </label>
-          </div>
-          <div class="heat-panel">
-            <div class="heat-scores">
-              <div class="mini-stat" style="background:var(--surface)">
-                <div class="k">Overall</div>
-                <div class="v mono" id="hs-overall">—</div>
-              </div>
-              <div class="mini-stat" style="background:var(--surface)">
-                <div class="k">Coverage</div>
-                <div class="v mono" id="hs-cov">—</div>
-              </div>
-              <div class="mini-stat" style="background:var(--surface)">
-                <div class="k">Precision</div>
-                <div class="v mono" id="hs-prec">—</div>
-              </div>
-            </div>
-            <div class="heat-legend">
-              <span><i class="dot-lg" style="background:#16a34a"></i>On-path</span>
-              <span><i class="dot-lg" style="background:#f59e0b"></i>Near-path</span>
-              <span><i class="dot-lg" style="background:#ef4444"></i>Off-path</span>
-              <span><i class="dot-lg" style="background:#0ea5a4"></i>Missed guide</span>
-            </div>
           </div>
         </div>
         <div class="trace-side">
@@ -628,7 +602,7 @@
         <h2 id="settings-title">Data & Settings</h2>
         <button class="icon-btn" id="close-settings" aria-label="Close">✕</button>
       </div>
-      <div class="kpi-grid" style="grid-template-columns:repeat(2,1fr);margin-bottom:14px">
+      <div class="kpi-grid" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
         <div class="kpi">
           <div class="kpi-label">Mastered (Box 4–5)</div>
           <div class="kpi-val mono" id="st-mastered">0 / 90</div>
@@ -636,10 +610,6 @@
         <div class="kpi">
           <div class="kpi-label">Letters practiced</div>
           <div class="kpi-val mono" id="st-traced">0 / 90</div>
-        </div>
-        <div class="kpi">
-          <div class="kpi-label">Avg writing score</div>
-          <div class="kpi-val mono" id="st-avg-heat">—</div>
         </div>
         <div class="kpi">
           <div class="kpi-label">Quiz Accuracy</div>
