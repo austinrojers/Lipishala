@@ -267,7 +267,6 @@ function createSurface(drawCanvas, options) {
 
   function setGuide(next) {
     guide = next ? Object.assign({}, next) : null;
-    cachedMaskKey = '';
     tplCacheKey = '';
     tplShownKey = '';
   }

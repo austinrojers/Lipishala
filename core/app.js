@@ -403,7 +403,7 @@ const QUIZ_POOL_SETS = { nm: new Set(QUIZ_POOLS.nm) };
 // --- Page set-up from the language pack (runs once, before event handlers are attached) ----------
 // Fills every element marked data-text / data-text-placeholder / data-text-aria in index.html,
 // builds controls whose options depend on the pack, and hides features the pack doesn't use.
-function syncBridgeTexts() {
+function syncBridgeTexts(opts) {
   const vars = {
     wordCount: WORDS.length,
     ruleCount: RULES.length,
@@ -421,7 +421,7 @@ function syncBridgeTexts() {
   const on = hasBridge();
   document.body.classList.toggle('no-bridge', !on);
   $('mode-bridge').hidden = !on;
-  if (!on && qMode === 'bridge') setQuizMode('g2s');
+  if (!(opts && opts.init) && !on && qMode === 'bridge') setQuizMode('g2s');
 }
 
 function buildLanguageUi() {
@@ -440,7 +440,7 @@ function buildLanguageUi() {
   $('subtab-rules').textContent = `Reading Rules (${RULES.length})`;
   $('subtab-rules').hidden = !RULES.length;
   $('mode-signs').hidden = !QUIZ_POOLS.signs.length;
-  syncBridgeTexts();
+  syncBridgeTexts({ init: true });
 
   // Trace filters: All · Current stage · one per category that has letters · Due for review
   const usedCats = (LANG.categories || []).filter((c) => ITEMS.some((x) => x.category === c.id));
