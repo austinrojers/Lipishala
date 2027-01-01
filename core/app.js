@@ -1264,6 +1264,7 @@ function initNavigation() {
 
 function switchTab(tab, opts) {
   const o = opts || {};
+  if (tab !== 'trace' && traceFullscreen) exitTraceFullscreen({ restoreScroll: false });
   const prevScroll = window.scrollY || 0;
   if (!o.keepPad && padKind !== 'letter') {
     padKind = 'letter';
@@ -2746,6 +2747,218 @@ tracePad = window.ScriptStudio.createScribblePad(drawCanvas, {
   onEraserUndo() { toast('Erased last stroke.', 1400); },
 });
 
+// --- FULLSCREEN WRITING MODE ---------------------------------------------------------------------
+let traceFullscreen = false;
+let traceFsSavedScrollY = 0;
+let traceFsOrientationTried = false;
+let traceFsOrientationPending = false;
+let traceFsOrientationLocked = false;
+
+function traceNativeFullscreenElement() {
+  return document.fullscreenElement || document.webkitFullscreenElement || null;
+}
+
+function traceTouchDevice() {
+  try {
+    if (navigator.maxTouchPoints > 0) return true;
+    if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return true;
+  } catch (_) {}
+  return false;
+}
+
+function tryLockTraceOrientation() {
+  if (traceFsOrientationTried || !traceFullscreen) return;
+  if (!traceNativeFullscreenElement() || !traceTouchDevice()) return;
+  traceFsOrientationTried = true;
+  let orient = null;
+  try { orient = screen.orientation; } catch (_) {}
+  if (!orient || typeof orient.lock !== 'function') return;
+  traceFsOrientationPending = true;
+  try {
+    const res = orient.lock('landscape');
+    if (res && typeof res.then === 'function') {
+      res.then(() => {
+        traceFsOrientationPending = false;
+        traceFsOrientationLocked = true;
+        if (!traceFullscreen) tryUnlockTraceOrientation();
+      }).catch(() => {
+        traceFsOrientationPending = false;
+      });
+    } else {
+      traceFsOrientationPending = false;
+      traceFsOrientationLocked = true;
+    }
+  } catch (_) {
+    traceFsOrientationPending = false;
+  }
+}
+
+function tryUnlockTraceOrientation() {
+  const hadLock = traceFsOrientationLocked || traceFsOrientationPending;
+  traceFsOrientationLocked = false;
+  traceFsOrientationPending = false;
+  traceFsOrientationTried = false;
+  if (!hadLock) return;
+  let orient = null;
+  try { orient = screen.orientation; } catch (_) {}
+  if (orient && typeof orient.unlock === 'function') {
+    try {
+      const res = orient.unlock();
+      if (res && typeof res.catch === 'function') res.catch(() => {});
+    } catch (_) {}
+  }
+}
+
+function requestTraceNativeFullscreen() {
+  if (traceNativeFullscreenElement()) {
+    tryLockTraceOrientation();
+    return;
+  }
+  const el = document.documentElement;
+  const fn = el.requestFullscreen || el.webkitRequestFullscreen;
+  if (!fn) return;
+  try {
+    const res = fn.call(el);
+    if (res && typeof res.then === 'function') {
+      res.then(() => {
+        if (traceFullscreen) {
+          tryLockTraceOrientation();
+          scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 220 });
+        } else {
+          exitTraceNativeFullscreen();
+          tryUnlockTraceOrientation();
+        }
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
+function exitTraceNativeFullscreen() {
+  if (!traceNativeFullscreenElement()) return;
+  const fn = document.exitFullscreen || document.webkitExitFullscreen;
+  if (!fn) return;
+  try {
+    const res = fn.call(document);
+    if (res && typeof res.catch === 'function') res.catch(() => {});
+  } catch (_) {}
+}
+
+function syncTraceFullscreenMetrics() {
+  if (!traceFullscreen) return;
+  const layout = $('trace-layout');
+  if (!layout) return;
+  const h = layout.getBoundingClientRect().height;
+  if (h > 10) layout.style.setProperty('--fs-pad-size', `${Math.floor(h)}px`);
+}
+
+function applyTracePadRefresh(opts) {
+  if (!tracePad || currentTab !== 'trace') return;
+  const o = opts || {};
+  if (traceFullscreen) syncTraceFullscreenMetrics();
+  tracePad.hideCursor();
+  if (o.remeasure) tracePad.remeasure();
+  const resized = tracePad.resize();
+  if (resized || o.remeasure || o.forceGuide) {
+    if (resized) tracePad.stopReplay();
+    tracePad.renderGuide(true);
+    if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
+  }
+}
+
+let _tracePadRefreshRaf = 0;
+let _tracePadSettleTimer = 0;
+function scheduleTracePadRefresh(opts) {
+  const o = opts || {};
+  if (_tracePadRefreshRaf) cancelAnimationFrame(_tracePadRefreshRaf);
+  _tracePadRefreshRaf = requestAnimationFrame(() => {
+    _tracePadRefreshRaf = 0;
+    applyTracePadRefresh(o);
+  });
+  if (o.settle) {
+    if (_tracePadSettleTimer) clearTimeout(_tracePadSettleTimer);
+    _tracePadSettleTimer = setTimeout(() => {
+      _tracePadSettleTimer = 0;
+      applyTracePadRefresh(o);
+    }, o.settleDelay || 180);
+  }
+}
+
+function syncTraceFullscreenUi() {
+  const view = $('view-trace');
+  if (view) {
+    view.classList.toggle('trace-fullscreen', traceFullscreen);
+    view.dataset.fullscreen = traceFullscreen ? 'true' : 'false';
+  }
+  document.documentElement.classList.toggle('trace-fs-lock', traceFullscreen);
+  if (document.body) document.body.classList.toggle('trace-fs-lock', traceFullscreen);
+  const btn = $('trace-fs-toggle');
+  if (btn) {
+    btn.setAttribute('aria-pressed', traceFullscreen ? 'true' : 'false');
+    const label = traceFullscreen ? 'Exit fullscreen writing mode' : 'Enter fullscreen writing mode';
+    btn.setAttribute('aria-label', label);
+    btn.title = traceFullscreen ? 'Exit fullscreen writing mode (Esc)' : 'Fullscreen writing mode';
+    const txt = btn.querySelector('.fs-label');
+    if (txt) txt.textContent = traceFullscreen ? 'Exit fullscreen' : 'Fullscreen';
+  }
+}
+
+function enterTraceFullscreen() {
+  if (traceFullscreen || currentTab !== 'trace') return;
+  traceFullscreen = true;
+  try { traceFsSavedScrollY = window.scrollY || 0; } catch (_) { traceFsSavedScrollY = 0; }
+  traceFsOrientationTried = false;
+  traceFsOrientationPending = false;
+  traceFsOrientationLocked = false;
+  syncTraceFullscreenUi();
+  syncTraceFullscreenMetrics();
+  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 160 });
+  requestTraceNativeFullscreen();
+  setTimeout(() => {
+    if (traceFullscreen) scheduleTracePadRefresh({ remeasure: true, forceGuide: true });
+  }, 70);
+}
+
+function exitTraceFullscreen(opts) {
+  const o = opts || {};
+  if (!traceFullscreen) {
+    if (!o.skipNative) exitTraceNativeFullscreen();
+    tryUnlockTraceOrientation();
+    return;
+  }
+  traceFullscreen = false;
+  syncTraceFullscreenUi();
+  const layout = $('trace-layout');
+  if (layout) layout.style.removeProperty('--fs-pad-size');
+  if (!o.skipNative) exitTraceNativeFullscreen();
+  tryUnlockTraceOrientation();
+  const y = traceFsSavedScrollY;
+  traceFsSavedScrollY = 0;
+  if (o.restoreScroll !== false && currentTab === 'trace') {
+    requestAnimationFrame(() => {
+      if (currentTab === 'trace' && !traceFullscreen) window.scrollTo({ top: y, behavior: 'instant' });
+    });
+  }
+  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 160 });
+  setTimeout(() => {
+    if (!traceFullscreen && currentTab === 'trace') scheduleTracePadRefresh({ remeasure: true, forceGuide: true });
+  }, 70);
+}
+
+function toggleTraceFullscreen() {
+  if (traceFullscreen) exitTraceFullscreen();
+  else enterTraceFullscreen();
+}
+
+function onTraceNativeFullscreenChange() {
+  if (!traceFullscreen) return;
+  if (traceNativeFullscreenElement()) {
+    tryLockTraceOrientation();
+    scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 220 });
+  } else {
+    exitTraceFullscreen({ skipNative: true });
+  }
+}
+
 function syncTracePadSettings() {
   if (!tracePad) return;
   tracePad.setTheme({
@@ -3197,14 +3410,7 @@ function applyPadPosition(resize = false) {
   const sel = $('pad-pos-select');
   if (sel) sel.value = pos;
   if (resize && currentTab === 'trace') {
-    tracePad.hideCursor();
-    requestAnimationFrame(() => {
-      if (tracePad.resize()) {
-        tracePad.stopReplay();
-        tracePad.renderGuide(true);
-        if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
-      }
-    });
+    scheduleTracePadRefresh({ remeasure: true, forceGuide: true });
   }
 }
 function setPadPosition(pos) {
@@ -3429,6 +3635,9 @@ $('srs-study-more').addEventListener('click', () => {
 
 // Trace + delegated look-alike & picker handlers
 $('word-pad-back').addEventListener('click', closeWordPad);
+$('trace-fs-toggle').addEventListener('click', toggleTraceFullscreen);
+document.addEventListener('fullscreenchange', onTraceNativeFullscreenChange);
+document.addEventListener('webkitfullscreenchange', onTraceNativeFullscreenChange);
 $('tr-look-wrap').addEventListener('click', (e) => {
   const b = e.target.closest('[data-jump]');
   if (b) selectTraceGlyph(+b.dataset.jump);
@@ -3555,17 +3764,31 @@ $('trace-next').addEventListener('click', () => {
   selectTraceGlyph(list[(i + 1) % list.length].idx);
 });
 
-let _resizeRaf = 0;
 window.addEventListener('resize', () => {
-  if (currentTab !== 'trace' || _resizeRaf) return;
-  _resizeRaf = requestAnimationFrame(() => {
-    _resizeRaf = 0;
-    if (tracePad.resize()) {
-      tracePad.renderGuide(true);
-      if (!tracePad.isHeatActive()) tracePad.redrawStrokes();
-    }
+  if (currentTab !== 'trace') return;
+  scheduleTracePadRefresh({
+    remeasure: traceFullscreen,
+    settle: traceFullscreen,
+    settleDelay: 160,
   });
 });
+window.addEventListener('orientationchange', () => {
+  if (currentTab !== 'trace') return;
+  scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 300 });
+});
+if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+  window.visualViewport.addEventListener('resize', () => {
+    if (currentTab !== 'trace') return;
+    scheduleTracePadRefresh({ settle: traceFullscreen, settleDelay: 160 });
+  });
+}
+if (typeof ResizeObserver === 'function') {
+  const traceStageResizeObserver = new ResizeObserver(() => {
+    if (currentTab !== 'trace' || !tracePad) return;
+    scheduleTracePadRefresh({ settle: false });
+  });
+  traceStageResizeObserver.observe($('canvas-stage'));
+}
 
 // Matrix (delegated)
 $('syllable-trace-base').addEventListener('click', () => openTrace(syllableBaseIdx, 'trace'));
@@ -3748,6 +3971,11 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape' && langMenuOpen()) {
     e.preventDefault();
     closeLangMenu($('lang-switch').contains(document.activeElement));
+    return;
+  }
+  if (e.key === 'Escape' && traceFullscreen) {
+    e.preventDefault();
+    exitTraceFullscreen();
     return;
   }
   const tag = e.target.tagName;
