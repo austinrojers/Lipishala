@@ -1605,13 +1605,26 @@ function updateWordPadMeta() {
   if (!w) return;
   const hidden = traceMode === 'memory';
   $('wp-word').textContent = hidden ? '?' : w.text;
-  $('wp-tr').innerHTML = wordTranslitHtml(w);
-  $('wp-bridge').innerHTML = hasBridge() ? wordBridgeHtml(w) : '';
+  const trHtml = wordTranslitHtml(w);
+  const brHtml = hasBridge() ? wordBridgeHtml(w) : '';
+  // Wrap plain transliterations so the word header can align them in a single value column.
+  $('wp-tr').innerHTML = !trHtml || trHtml.includes('v-pair') || trHtml.includes('tr-pair')
+    ? trHtml
+    : `<span class="wp-plain">${trHtml}</span>`;
+  $('wp-bridge').innerHTML = !brHtml || brHtml.includes('v-pair')
+    ? brHtml
+    : `<span class="wp-val-html">${brHtml}</span>`;
   $('wp-meaning').textContent = w.meaning;
   $('wp-note').textContent = w.note || '';
   const head = $('word-pad-head');
-  head.classList.toggle('hide-tr', !state.prefs.showTransliteration);
-  head.classList.toggle('hide-bridge', !state.prefs.showBridge || !hasBridge());
+  const showTr = state.prefs.showTransliteration;
+  const showBridge = state.prefs.showBridge && hasBridge();
+  const romanPairShown = showTr && w.voiced && w.voiced.romanDiff
+    && (!activeBridgeIds().includes('english') || !showBridge);
+  const bridgePairShown = showBridge && w.voiced && w.voiced.bridgeDiff;
+  head.classList.toggle('hide-tr', !showTr);
+  head.classList.toggle('hide-bridge', !showBridge);
+  head.querySelector('.word-pad-details').classList.toggle('has-pairs', !!(romanPairShown || bridgePairShown));
   $('tr-cat-tag').textContent = w.category;
   const ww = state.wordWriting[wordIdx];
   $('btn-mark-done').textContent = ww && ww.practiced ? '✓ Practiced' : 'Mark Practiced';
@@ -1677,6 +1690,23 @@ function syncPadKindDom() {
   $('trace-layout').dataset.padKind = wordMode ? 'word' : 'letter';
   $('word-pad-head').hidden = !wordMode;
   $('word-pad-back').hidden = !wordMode;
+  // Category tag lives in the word card in word mode, and in the canvas header for letters.
+  const catTag = $('tr-cat-tag');
+  const catSlot = wordMode ? $('word-pad-cat-slot') : $('letter-cat-slot');
+  if (catTag && catSlot && catTag.parentElement !== catSlot) catSlot.appendChild(catTag);
+  // Group the guide-lines toggle with the display sliders in word mode so it is never orphaned.
+  const linesToggle = $('trace-lines-toggle');
+  const slidersPanel = $('trace-layout') ? $('trace-layout').querySelector('.trace-sliders') : null;
+  const linesSlot = wordMode ? slidersPanel : $('view-trace').querySelector('.canvas-head');
+  if (linesToggle && linesSlot && linesToggle.parentElement !== linesSlot) {
+    if (wordMode) {
+      const firstSlider = linesSlot.querySelector('.slider-row');
+      if (firstSlider) linesSlot.insertBefore(linesToggle, firstSlider);
+      else linesSlot.appendChild(linesToggle);
+    } else {
+      linesSlot.appendChild(linesToggle);
+    }
+  }
   $('trace-title').textContent = wordMode ? 'Word Writing' : 'Tracing Studio';
   $('trace-sub').textContent = wordMode
     ? 'Trace over the faint guide word, or switch to Write from memory'
@@ -2730,6 +2760,7 @@ let traceFsSavedScrollY = 0;
 let traceFsOrientationTried = false;
 let traceFsOrientationPending = false;
 let traceFsOrientationLocked = false;
+let traceFsNativeActive = false;
 
 function traceNativeFullscreenElement() {
   return document.fullscreenElement || document.webkitFullscreenElement || null;
@@ -2854,26 +2885,21 @@ function syncTraceFullscreenMetrics() {
         $('word-pad-head') ? $('word-pad-head').getBoundingClientRect().height : 0,
         $('trace-mode') ? $('trace-mode').getBoundingClientRect().height : 0
       );
-      const chEl = layout.querySelector('.canvas-head');
-      const stEl = $('stylus-bar');
-      const chRect = chEl ? chEl.getBoundingClientRect() : null;
-      const stVisible = stEl && !stEl.hidden;
-      const stRect = stVisible ? stEl.getBoundingClientRect() : null;
-      const chH = chRect ? chRect.height : 0;
-      const stH = stRect ? stRect.height : 0;
-      const stylusStacked = !!(stVisible && window.innerWidth <= 820);
-      const metaH = stylusStacked ? (chH + stH) : Math.max(chH, stH);
       const ctrlEl = layout.querySelector('.trace-controls');
       const sldEl = layout.querySelector('.trace-sliders');
-      const dockH = Math.max(
-        ctrlEl ? ctrlEl.getBoundingClientRect().height : 0,
-        sldEl ? sldEl.getBoundingClientRect().height : 0
-      );
-      const marginGap = 8;
-      const gapsCount = 1 + (metaH > 0 ? 1 : 0) + (stylusStacked && chH > 0 && stH > 0 ? 1 : 0) + (dockH > 0 ? 1 : 0);
+      const stEl = $('stylus-bar');
+      const ctrlH = ctrlEl ? ctrlEl.getBoundingClientRect().height : 0;
+      const sldH = sldEl ? sldEl.getBoundingClientRect().height : 0;
+      const stVisible = !!(stEl && !stEl.hidden);
+      const stH = stVisible ? stEl.getBoundingClientRect().height : 0;
+      const stylusStacked = stVisible && window.innerWidth <= 820;
+      const dockH = stylusStacked
+        ? Math.max(ctrlH, sldH) + stH + 6
+        : Math.max(ctrlH, sldH + (stVisible ? stH + 8 : 0));
       const padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-      const availH = Math.max(120, h - padV - topH - metaH - dockH - marginGap * gapsCount);
-      const padW = Math.min(w - (parseFloat(cs.paddingLeft) || 0) - (parseFloat(cs.paddingRight) || 0), Math.floor(availH * 2.5));
+      const padH = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+      const availH = Math.max(120, h - padV - topH - dockH - 24);
+      const padW = Math.min(w - padH, Math.floor(availH * 2.5));
       setVar('--fs-word-pad-w', `${Math.max(240, padW)}px`);
     } else {
       clearVar('--fs-word-pad-w');
@@ -2967,6 +2993,7 @@ function enterTraceFullscreen() {
   traceFsOrientationTried = false;
   traceFsOrientationPending = false;
   traceFsOrientationLocked = false;
+  traceFsNativeActive = false;
   syncTraceFullscreenUi();
   syncTraceFullscreenMetrics();
   scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 180 });
@@ -2981,6 +3008,7 @@ function exitTraceFullscreen(opts) {
     return;
   }
   traceFullscreen = false;
+  traceFsNativeActive = false;
   cancelTracePadRefresh();
   syncTraceFullscreenUi();
   const layout = $('trace-layout');
@@ -3008,9 +3036,10 @@ function toggleTraceFullscreen() {
 function onTraceNativeFullscreenChange() {
   if (!traceFullscreen) return;
   if (traceNativeFullscreenElement()) {
+    traceFsNativeActive = true;
     tryLockTraceOrientation();
     scheduleTracePadRefresh({ remeasure: true, forceGuide: true, settle: true, settleDelay: 220 });
-  } else {
+  } else if (traceFsNativeActive) {
     exitTraceFullscreen({ skipNative: true });
   }
 }
@@ -3395,11 +3424,20 @@ function setPadPosition(pos) {
   persistState();
   applyPadPosition(true);
 }
+function updateRangeFill(el) {
+  if (!el) return;
+  const min = Number(el.min) || 0;
+  const max = Number(el.max) || 100;
+  const pct = max > min ? ((Number(el.value) - min) / (max - min)) * 100 : 0;
+  el.style.setProperty('--range-pct', `${Math.max(0, Math.min(100, pct)).toFixed(1)}%`);
+}
 function syncTraceControls() {
   $('trace-grid-toggle').checked = state.prefs.showGrid;
   $('guide-opacity').value = state.prefs.guideOpacity;
+  updateRangeFill($('guide-opacity'));
   $('lbl-opacity').textContent = `${state.prefs.guideOpacity}%`;
   $('brush-size').value = state.prefs.brushSize;
+  updateRangeFill($('brush-size'));
   $('lbl-brush').textContent = `${state.prefs.brushSize}px`;
   $('stylus-only-toggle').checked = state.prefs.stylusOnly;
   $('stylus-pressure-toggle').checked = state.prefs.penPressure;
@@ -3683,6 +3721,7 @@ gridToggle.addEventListener('change', (e) => {
 });
 opacitySlider.addEventListener('input', (e) => {
   state.prefs.guideOpacity = clampInt(e.target.value, 0, 60, 22);
+  updateRangeFill(e.target);
   lblOpacity.textContent = `${state.prefs.guideOpacity}%`;
   scheduleSave();
   tracePad.setGuideOpacity(state.prefs.guideOpacity);
@@ -3691,6 +3730,7 @@ opacitySlider.addEventListener('input', (e) => {
 opacitySlider.addEventListener('change', persistState);
 brushSlider.addEventListener('input', (e) => {
   state.prefs.brushSize = clampInt(e.target.value, 6, 28, 14);
+  updateRangeFill(e.target);
   lblBrush.textContent = `${state.prefs.brushSize}px`;
   scheduleSave();
   tracePad.setBrushSize(state.prefs.brushSize);

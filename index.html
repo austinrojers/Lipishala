@@ -270,13 +270,13 @@
           </button>
         </div>
         <div class="trace-head-actions">
-          <button type="button" class="btn btn-sm word-pad-back" id="word-pad-back" hidden>← Words</button>
           <button type="button" class="btn btn-sm trace-fs-toggle" id="trace-fs-toggle" aria-pressed="false" aria-label="Enter fullscreen writing mode" title="Fullscreen writing mode">
             <svg class="fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
             <svg class="fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>
             <span class="fs-label">Fullscreen</span>
           </button>
           <div class="trace-nav-btns">
+            <button type="button" class="btn btn-sm word-pad-back" id="word-pad-back" hidden>← Words</button>
             <button class="btn btn-sm" id="trace-prev">← Prev</button>
             <button class="btn btn-sm" id="trace-next">Next →</button>
           </div>
@@ -284,28 +284,33 @@
       </div>
       <div class="trace-layout" id="trace-layout" data-pad-pos="left" data-pad-kind="letter">
         <div class="card canvas-card">
-          <div class="word-pad-head" id="word-pad-head" hidden>
-            <div style="min-width:0">
-              <div class="word-pad-label">Word to write</div>
-              <div class="word-pad-word target" id="wp-word"></div>
+          <div class="word-top-row">
+            <div class="word-pad-head" id="word-pad-head" hidden>
+              <div class="word-pad-main">
+                <div class="word-pad-topline">
+                  <div class="word-pad-label">Word to write</div>
+                  <span class="word-pad-cat" id="word-pad-cat-slot"></span>
+                </div>
+                <div class="word-pad-word target" id="wp-word"></div>
+              </div>
+              <div class="word-pad-details">
+                <div class="word-pad-tr" id="wp-tr"></div>
+                <div class="word-pad-bridge" id="wp-bridge"></div>
+                <div class="word-pad-meaning" id="wp-meaning"></div>
+                <div class="word-pad-note" id="wp-note"></div>
+              </div>
             </div>
-            <div class="word-pad-details">
-              <div class="word-pad-tr" id="wp-tr"></div>
-              <div class="word-pad-bridge" id="wp-bridge"></div>
-              <div class="word-pad-meaning" id="wp-meaning"></div>
-              <div class="word-pad-note" id="wp-note"></div>
+            <div class="seg" role="group" aria-label="Practice mode" id="trace-mode">
+              <button type="button" class="seg-btn active" data-tm="trace" aria-pressed="true">Trace over
+                guide</button>
+              <button type="button" class="seg-btn" data-tm="memory" aria-pressed="false">Write from memory</button>
             </div>
-          </div>
-          <div class="seg" role="group" aria-label="Practice mode" id="trace-mode">
-            <button type="button" class="seg-btn active" data-tm="trace" aria-pressed="true">Trace over
-              guide</button>
-            <button type="button" class="seg-btn" data-tm="memory" aria-pressed="false">Write from memory</button>
           </div>
           <div class="canvas-head">
-            <div style="display:flex;gap:6px;align-items:center">
+            <div class="canvas-head-cat" id="letter-cat-slot">
               <span class="tag tag-accent" id="tr-cat-tag">Swaram</span>
             </div>
-            <label class="toggle-chip" style="padding:4px 9px;font-size:11.5px" title="Show two notebook guide lines"><input type="checkbox" id="trace-grid-toggle" checked>
+            <label class="toggle-chip trace-lines-toggle" id="trace-lines-toggle" title="Show two notebook guide lines"><input type="checkbox" id="trace-grid-toggle" checked>
               Lines
             </label>
           </div>
@@ -318,27 +323,29 @@
             <canvas id="trace-draw" role="img" data-text-aria="traceCanvasLabel"></canvas>
             <div class="stylus-cursor" id="stylus-cursor" aria-hidden="true"></div>
           </div>
-          <div class="stylus-bar" id="stylus-bar" hidden>
-            <span class="tag tag-accent">Stylus</span>
-            <label class="toggle-chip"><input type="checkbox" id="stylus-only-toggle"> Stylus only</label>
-            <label class="toggle-chip"><input type="checkbox" id="stylus-pressure-toggle" checked> Pressure</label>
-          </div>
-          <div class="trace-controls">
-            <button class="btn btn-sm" id="btn-undo">Undo</button>
-            <button class="btn btn-sm" id="btn-clear">Clear</button>
-            <button class="btn btn-sm" id="btn-eraser" type="button" aria-pressed="false" title="Erase ink — drag over the canvas to erase just that area">Erase</button>
-            <button class="btn btn-sm" id="btn-replay">Replay</button>
-            <button class="btn btn-primary btn-sm" id="btn-mark-done">Mark Practiced</button>
-          </div>
-          <div class="trace-sliders">
-            <label class="slider-row">
-              <span class="slider-label">Ghost Guide Opacity (<span id="lbl-opacity">22%</span>)</span>
-              <input type="range" id="guide-opacity" min="0" max="60" value="22">
-            </label>
-            <label class="slider-row">
-              <span class="slider-label">Brush Width (<span id="lbl-brush">14px</span>)</span>
-              <input type="range" id="brush-size" min="6" max="28" value="14">
-            </label>
+          <div class="word-bottom-row">
+            <div class="stylus-bar" id="stylus-bar" hidden>
+              <span class="tag tag-accent">Stylus</span>
+              <label class="toggle-chip"><input type="checkbox" id="stylus-only-toggle"> Stylus only</label>
+              <label class="toggle-chip"><input type="checkbox" id="stylus-pressure-toggle" checked> Pressure</label>
+            </div>
+            <div class="trace-controls">
+              <button class="btn btn-sm" id="btn-undo">Undo</button>
+              <button class="btn btn-sm" id="btn-clear">Clear</button>
+              <button class="btn btn-sm" id="btn-eraser" type="button" aria-pressed="false" title="Erase ink — drag over the canvas to erase just that area">Erase</button>
+              <button class="btn btn-sm" id="btn-replay">Replay</button>
+              <button class="btn btn-primary btn-sm" id="btn-mark-done">Mark Practiced</button>
+            </div>
+            <div class="trace-sliders">
+              <label class="slider-row">
+                <span class="slider-label">Guide opacity (<span id="lbl-opacity">22%</span>)</span>
+                <input type="range" id="guide-opacity" min="0" max="60" value="22">
+              </label>
+              <label class="slider-row">
+                <span class="slider-label">Brush width (<span id="lbl-brush">14px</span>)</span>
+                <input type="range" id="brush-size" min="6" max="28" value="14">
+              </label>
+            </div>
           </div>
         </div>
         <div class="trace-side">
