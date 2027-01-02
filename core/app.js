@@ -134,9 +134,9 @@ function t(key, vars) {
 
 const warnContent = (msg) => console.warn(`languages/${LANG.id}/content.js: ${msg}`);
 
-function translitParts(entry, opts) {
+function translitParts(entry, opts, idsOverride) {
   if (!entry || !TRANSLIT_ENGINE) return [];
-  const ids = activeBridgeIds();
+  const ids = idsOverride || activeBridgeIds();
   const out = [];
   for (const id of ids) {
     const sc = TRANSLIT_SCRIPTS[id];
@@ -182,9 +182,9 @@ function translitPartsHtml(parts) {
 function translitHtml(entry, opts) {
   return translitPartsHtml(translitParts(entry, opts));
 }
-function translitVoicedParts(entry, opts) {
+function translitVoicedParts(entry, opts, idsOverride) {
   if (!entry || !entry.pv) return [];
-  const ids = activeBridgeIds();
+  const ids = idsOverride || activeBridgeIds();
   const out = [];
   for (const id of ids) {
     const sc = TRANSLIT_SCRIPTS[id];
@@ -1547,6 +1547,9 @@ let traceCat = 'all';
 let traceIdx = 0;
 let padKind = 'letter'; // 'letter' (Tracing Studio) or 'word' (word writing pad)
 let wordIdx = 0;
+// Transliteration script currently chosen for the word-writing header (one script at a time).
+let wordTranslitScriptId = null;
+let wordScriptOptionsKey = '';
 
 function getTraceFilteredItems() {
   if (traceCat === 'all') return ITEMS;
@@ -1600,31 +1603,97 @@ function updateTraceMeta() {
     : '';
 }
 
+function wordScriptLabel(id) {
+  // Script names in the word header read as scripts (Roman, Devanagari), not language pack names.
+  if (id === 'english') return 'Roman';
+  if (id === 'hindi') return 'Devanagari';
+  const sc = TRANSLIT_SCRIPTS[id];
+  if (sc && sc.name) return sc.name;
+  const pack = PACK_BY_ID.get(id);
+  return (pack && pack.name) || id;
+}
+
+// Scripts selectable in the word header: the loaded scripts chosen in Settings, plus the Roman
+// reading that word writing has always shown for non-English packs.
+function wordScriptOptions() {
+  const ids = [];
+  const add = (id, requireLoaded) => {
+    if (!id || id === LANG.id || ids.includes(id)) return;
+    const pack = PACK_BY_ID.get(id);
+    if (!pack || !pack.translit) return;
+    if (requireLoaded !== false && !TRANSLIT_SCRIPTS[id]) return;
+    ids.push(id);
+  };
+  activeBridgeIds().forEach((id) => add(id));
+  // Roman is always available in word writing, even if the English script wasn't preloaded
+  // (packs without voiced `pv` pairs can fall back to the word's plain `sound`).
+  if (LANG.id !== 'english') add('english', false);
+  return ids;
+}
+
+function wordScriptLineHtml(w, id) {
+  const ortho = translitParts(w, null, [id]);
+  if (!ortho.length) return id === 'english' ? wordPrimaryTranslitHtml(w) : '';
+  const orthoHtml = translitPartsHtml(ortho);
+  const voiced = translitVoicedParts(w, null, [id]);
+  const voicedHtml = translitPartsHtml(voiced);
+  const orthoText = ortho.map((p) => p.text).join(' · ');
+  const voicedText = voiced.map((p) => p.text).join(' · ');
+  if (voicedHtml && voicedText && voicedText !== orthoText) {
+    return `<span class="word-pad-vlabel">Orthographic:</span> <span class="word-pad-vval">${orthoHtml}</span>`
+      + ` <span class="word-pad-vdot" aria-hidden="true">·</span> `
+      + `<span class="word-pad-vlabel">Voiced:</span> <span class="word-pad-vval">${voicedHtml}</span>`;
+  }
+  return `<span class="word-pad-vval">${orthoHtml}</span>`;
+}
+
+function wordPrimaryTranslitHtml(w) {
+  const text = escHtml(w.sound || '');
+  return text ? `<span class="word-pad-vval">${text}</span>` : '';
+}
+
+function wordNoteText(note) {
+  const text = String(note || '').trim();
+  if (!text) return '';
+  // Show supporting notes as a parenthesis; keep authored parentheses as they are.
+  return /[()]/.test(text) ? text : `(${text})`;
+}
+
+function renderWordScriptSelect(options) {
+  const sel = $('wp-script');
+  const area = $('wp-script-area');
+  if (!sel || !area) return;
+  area.hidden = !options.length;
+  const key = options.join('|');
+  if (key !== wordScriptOptionsKey) {
+    wordScriptOptionsKey = key;
+    sel.innerHTML = options
+      .map((id) => `<option value="${escHtml(id)}">${escHtml(wordScriptLabel(id))}</option>`)
+      .join('');
+  }
+  sel.value = wordTranslitScriptId || '';
+}
+
 function updateWordPadMeta() {
   const w = WORDS[wordIdx];
   if (!w) return;
   const hidden = traceMode === 'memory';
   $('wp-word').textContent = hidden ? '?' : w.text;
-  const trHtml = wordTranslitHtml(w);
-  const brHtml = hasBridge() ? wordBridgeHtml(w) : '';
-  // Wrap plain transliterations so the word header can align them in a single value column.
-  $('wp-tr').innerHTML = !trHtml || trHtml.includes('v-pair') || trHtml.includes('tr-pair')
-    ? trHtml
-    : `<span class="wp-plain">${trHtml}</span>`;
-  $('wp-bridge').innerHTML = !brHtml || brHtml.includes('v-pair')
-    ? brHtml
-    : `<span class="wp-val-html">${brHtml}</span>`;
+  $('wp-label').textContent = `Word to write (${LANG.name})`;
   $('wp-meaning').textContent = w.meaning;
-  $('wp-note').textContent = w.note || '';
-  const head = $('word-pad-head');
-  const showTr = state.prefs.showTransliteration;
-  const showBridge = state.prefs.showBridge && hasBridge();
-  const romanPairShown = showTr && w.voiced && w.voiced.romanDiff
-    && (!activeBridgeIds().includes('english') || !showBridge);
-  const bridgePairShown = showBridge && w.voiced && w.voiced.bridgeDiff;
-  head.classList.toggle('hide-tr', !showTr);
-  head.classList.toggle('hide-bridge', !showBridge);
-  head.querySelector('.word-pad-details').classList.toggle('has-pairs', !!(romanPairShown || bridgePairShown));
+  $('wp-note').textContent = wordNoteText(w.note);
+  const options = wordScriptOptions();
+  if (!wordTranslitScriptId || !options.includes(wordTranslitScriptId)) {
+    wordTranslitScriptId = options.includes('english') && LANG.id !== 'english'
+      ? 'english'
+      : (options[0] || null);
+  }
+  renderWordScriptSelect(options);
+  const voicedHtml = wordTranslitScriptId
+    ? wordScriptLineHtml(w, wordTranslitScriptId)
+    : wordPrimaryTranslitHtml(w);
+  $('wp-voiced').innerHTML = voicedHtml;
+  $('wp-voiced').hidden = !voicedHtml;
   $('tr-cat-tag').textContent = w.category;
   const ww = state.wordWriting[wordIdx];
   $('btn-mark-done').textContent = ww && ww.practiced ? '✓ Practiced' : 'Mark Practiced';
@@ -2880,30 +2949,7 @@ function syncTraceFullscreenMetrics() {
 
   if (isWord) {
     clearVar('--fs-pad-size');
-    if (window.innerHeight >= 540) {
-      const topH = Math.max(
-        $('word-pad-head') ? $('word-pad-head').getBoundingClientRect().height : 0,
-        $('trace-mode') ? $('trace-mode').getBoundingClientRect().height : 0
-      );
-      const ctrlEl = layout.querySelector('.trace-controls');
-      const sldEl = layout.querySelector('.trace-sliders');
-      const stEl = $('stylus-bar');
-      const ctrlH = ctrlEl ? ctrlEl.getBoundingClientRect().height : 0;
-      const sldH = sldEl ? sldEl.getBoundingClientRect().height : 0;
-      const stVisible = !!(stEl && !stEl.hidden);
-      const stH = stVisible ? stEl.getBoundingClientRect().height : 0;
-      const stylusStacked = stVisible && window.innerWidth <= 820;
-      const dockH = stylusStacked
-        ? Math.max(ctrlH, sldH) + stH + 6
-        : Math.max(ctrlH, sldH + (stVisible ? stH + 8 : 0));
-      const padV = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-      const padH = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
-      const availH = Math.max(120, h - padV - topH - dockH - 24);
-      const padW = Math.min(w - padH, Math.floor(availH * 2.5));
-      setVar('--fs-word-pad-w', `${Math.max(240, padW)}px`);
-    } else {
-      clearVar('--fs-word-pad-w');
-    }
+    clearVar('--fs-word-pad-w');
     return;
   }
 
@@ -3642,6 +3688,10 @@ $('srs-study-more').addEventListener('click', () => {
 // Trace + delegated look-alike & picker handlers
 $('word-pad-back').addEventListener('click', closeWordPad);
 $('trace-fs-toggle').addEventListener('click', toggleTraceFullscreen);
+$('wp-script').addEventListener('change', (e) => {
+  wordTranslitScriptId = e.target.value || null;
+  if (padKind === 'word') updateWordPadMeta();
+});
 document.addEventListener('fullscreenchange', onTraceNativeFullscreenChange);
 document.addEventListener('webkitfullscreenchange', onTraceNativeFullscreenChange);
 $('tr-look-wrap').addEventListener('click', (e) => {

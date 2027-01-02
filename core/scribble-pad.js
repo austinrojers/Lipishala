@@ -27,7 +27,9 @@ function fitWordGuideMetrics(metrics, w, h, ref = 100) {
   const desc = m.actualBoundingBoxDescent || ref * 0.24;
   const widthRatio = m.width || ref;
   const heightRatio = Math.max(ref * 0.5, asc + desc);
-  const fs = Math.min((w * 0.86) / widthRatio * ref, (h * 0.58) / heightRatio * ref);
+  // Keep the guide comfortably inside the notebook lines (which sit at 30% and 70% of the
+  // stage height) and leave generous room around the word for writing.
+  const fs = Math.min((w * 0.50) / widthRatio * ref, (h * 0.30) / heightRatio * ref);
   return { fs: Math.max(8, fs), ascRatio: asc / ref, descRatio: desc / ref };
 }
 

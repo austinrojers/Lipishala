@@ -272,7 +272,7 @@
         <div class="trace-head-actions">
           <button type="button" class="btn btn-sm trace-fs-toggle" id="trace-fs-toggle" aria-pressed="false" aria-label="Enter fullscreen writing mode" title="Fullscreen writing mode">
             <svg class="fs-icon-enter" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"/><path d="M16 3h3a2 2 0 0 1 2 2v3"/><path d="M8 21H5a2 2 0 0 1-2-2v-3"/><path d="M16 21h3a2 2 0 0 0 2-2v-3"/></svg>
-            <svg class="fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3v3a2 2 0 0 1-2 2H3"/><path d="M21 8h-3a2 2 0 0 1-2-2V3"/><path d="M3 16h3a2 2 0 0 1 2 2v3"/><path d="M16 21v-3a2 2 0 0 1 2-2h3"/></svg>
+            <svg class="fs-icon-exit" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="M12 19l-7-7 7-7"/></svg>
             <span class="fs-label">Fullscreen</span>
           </button>
           <div class="trace-nav-btns">
@@ -288,15 +288,31 @@
             <div class="word-pad-head" id="word-pad-head" hidden>
               <div class="word-pad-main">
                 <div class="word-pad-topline">
-                  <div class="word-pad-label">Word to write</div>
+                  <div class="word-pad-label" id="wp-label">Word to write</div>
+                </div>
+                <div class="word-pad-wordline">
+                  <div class="word-pad-word target" id="wp-word"></div>
                   <span class="word-pad-cat" id="word-pad-cat-slot"></span>
                 </div>
-                <div class="word-pad-word target" id="wp-word"></div>
               </div>
               <div class="word-pad-details">
-                <div class="word-pad-tr" id="wp-tr"></div>
-                <div class="word-pad-bridge" id="wp-bridge"></div>
-                <div class="word-pad-meaning" id="wp-meaning"></div>
+                <div class="word-pad-meta">
+                  <div class="word-pad-meaning-group">
+                    <span class="word-pad-meaning-label">Meaning:</span>
+                    <span class="word-pad-meaning" id="wp-meaning"></span>
+                  </div>
+                  <div class="word-pad-script-area" id="wp-script-area">
+                    <span class="word-pad-divider" aria-hidden="true"></span>
+                    <label class="word-pad-script-group">
+                      <span class="word-pad-script-label">Transliteration script:</span>
+                      <span class="word-pad-select-wrap">
+                        <select class="word-pad-script" id="wp-script" aria-label="Transliteration script"></select>
+                        <svg class="word-pad-select-chevron" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>
+                      </span>
+                    </label>
+                  </div>
+                </div>
+                <div class="word-pad-voiced" id="wp-voiced"></div>
                 <div class="word-pad-note" id="wp-note"></div>
               </div>
             </div>
